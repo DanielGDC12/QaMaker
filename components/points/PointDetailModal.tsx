@@ -7,6 +7,7 @@ import { StatusDropdown } from "./StatusDropdown";
 import { FigmaCheckbox } from "./FigmaCheckbox";
 import { CATEGORIES, POINT_STATUS_META, type PointStatus } from "@/lib/constants";
 import { isVideoUrl } from "@/lib/media";
+import { ACCEPT_ATTR, firstClipboardImage } from "@/lib/image";
 import { formatDateTime, formatRelativeTime } from "@/lib/format-date";
 import { pointAuditLine } from "@/lib/point-audit";
 import { useNow } from "@/lib/use-now";
@@ -50,6 +51,10 @@ interface Props {
   onStatusChange: (status: PointStatus) => void;
   /** De/para com o Figma — só passado para FG (o externo não vê o checkbox). */
   onInFigmaChange?: (inFigma: boolean) => void;
+  /** Upload do print em andamento. */
+  imageBusy?: boolean;
+  /** Anexa/troca o print (arquivo ou Ctrl+V) — só se `editable`. */
+  onImageFile?: (file: File) => void;
   onClose: () => void;
 }
 
@@ -64,8 +69,11 @@ export function PointDetailModal({
   onSaveDetails,
   onStatusChange,
   onInFigmaChange,
+  imageBusy = false,
+  onImageFile,
   onClose,
 }: Props) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [comments, setComments] = useState<PointCommentView[] | null>(null);
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +106,20 @@ export function PointDetailModal({
   useEffect(() => {
     if (editing) titleRef.current?.focus();
   }, [editing]);
+
+  // Ctrl+V com imagem na área de transferência anexa/troca o print (mesmo
+  // fluxo do card: lib/image.ts + /api/upload). Colar texto segue normal.
+  useEffect(() => {
+    if (!onImageFile) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const file = firstClipboardImage(e.clipboardData);
+      if (!file) return;
+      e.preventDefault();
+      onImageFile(file);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [onImageFile]);
 
   // Carrega os comentários ao abrir.
   useEffect(() => {
@@ -268,6 +290,47 @@ export function PointDetailModal({
               className={styles.img}
             />
           </a>
+        )}
+
+        {onImageFile && (
+          <div className={styles.mediaBar}>
+            {imageBusy ? (
+              <span className={styles.mediaBusy}>Enviando print…</span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={styles.mediaBtn}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <path
+                      d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.3 3.3 0 014.7 4.7l-8.6 8.6a1.7 1.7 0 01-2.4-2.4l7.9-7.9"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  {point.errorImageUrl ? "Trocar print" : "Anexar print"}
+                </button>
+                <span className={styles.mediaHint}>
+                  ou cole com <kbd>Ctrl</kbd>+<kbd>V</kbd>
+                </span>
+              </>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={ACCEPT_ATTR}
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onImageFile(file);
+                e.target.value = "";
+              }}
+            />
+          </div>
         )}
 
         <div className={styles.metaRow}>

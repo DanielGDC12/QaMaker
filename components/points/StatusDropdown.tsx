@@ -2,7 +2,7 @@
 
 import {
   POINT_STATUS_META,
-  SELECTABLE_STATUSES,
+  statusMenuOptions,
   type PointStatus,
 } from "@/lib/constants";
 import styles from "./StatusDropdown.module.css";
@@ -33,9 +33,10 @@ export function StatusDropdown({ value, pending, onChange }: Props) {
             Definir status…
           </option>
         )}
-        {SELECTABLE_STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {POINT_STATUS_META[s].label}
+        {/* "Voltar para pendente" só aparece fora de pendente (desfazer). */}
+        {statusMenuOptions(value).map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
           </option>
         ))}
       </select>

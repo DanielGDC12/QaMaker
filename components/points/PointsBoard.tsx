@@ -49,8 +49,13 @@ import {
   updatePointDetailsAction,
   deletePoint,
   setPointInFigma,
+  setPointImage,
   type PointDetailsState,
 } from "@/app/projetos/[id]/actions";
+import { validateImageFile } from "@/lib/image";
+import { uploadImageFile } from "./upload-image";
+import { boardGridTemplate } from "./board-layout";
+import { CommentCount } from "./CommentCount";
 import styles from "./PointsBoard.module.css";
 
 interface Props {
@@ -71,6 +76,7 @@ type Action =
   | { type: "status"; id: string; status: PointStatus }
   | { type: "figma"; id: string; inFigma: boolean }
   | { type: "details"; id: string; details: PointDetails }
+  | { type: "image"; id: string; url: string | null }
   | { type: "delete"; id: string };
 
 /** Índice da página na ordem canônica; desconhecidas vão para o fim. */
@@ -98,11 +104,17 @@ export function PointsBoard({
           ? { status: action.status }
           : action.type === "figma"
             ? { inFigma: action.inFigma }
-            : action.details;
+            : action.type === "image"
+              ? { errorImageUrl: action.url }
+              : action.details;
       return state.map((p) => (p.id === action.id ? { ...p, ...patch } : p));
     }
   );
   const [pendingId, setPendingId] = useState<string | null>(null);
+  // Pontos com upload de print em andamento (overlay "Enviando…").
+  const [uploadingIds, setUploadingIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<string>("todos");
@@ -191,6 +203,12 @@ export function PointsBoard({
   // Progresso do checklist padrão dentro do recorte visível (acompanha o filtro).
   const checklist = calcProgress(visiblePoints.filter((p) => p.isDefault));
 
+  // Cards de cada coluna do Kanban (a contagem também define a largura).
+  const columnCards = boardColumns.map((column) => ({
+    column,
+    cards: visiblePoints.filter((p) => boardColumnOf(p) === column),
+  }));
+
   function canEditPoint(point: ProjectPointWithActor) {
     // FG age em tudo; externo só nos pontos que ele mesmo criou.
     return viewerType === "fg"
@@ -249,6 +267,56 @@ export function PointsBoard({
         await deletePoint(projectId, pointId);
       } catch {
         setError("Não foi possível excluir. Tente novamente.");
+      }
+    });
+  }
+
+  // ── Print do ponto (card, drop no card, Ctrl+V no detalhe) ───────────
+  function markUploading(pointId: string, on: boolean) {
+    setUploadingIds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(pointId);
+      else next.delete(pointId);
+      return next;
+    });
+  }
+
+  /**
+   * Anexa/troca o print: valida (lib/image.ts), mostra o preview na hora
+   * (otimista), envia por /api/upload e grava com `setPointImage` — que
+   * apaga o blob anterior. Erro reverte para a mídia de antes.
+   */
+  function changeImage(pointId: string, file: File) {
+    const check = validateImageFile({ type: file.type, size: file.size });
+    if (!check.ok) {
+      setError(check.error);
+      return;
+    }
+    setError(null);
+    const preview = URL.createObjectURL(file);
+    markUploading(pointId, true);
+    startTransition(async () => {
+      applyOptimistic({ type: "image", id: pointId, url: preview });
+      try {
+        const url = await uploadImageFile(projectId, file, pointId);
+        await setPointImage(projectId, pointId, url);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Falha ao enviar a imagem.");
+      } finally {
+        markUploading(pointId, false);
+        URL.revokeObjectURL(preview);
+      }
+    });
+  }
+
+  function removeImage(pointId: string) {
+    setError(null);
+    startTransition(async () => {
+      applyOptimistic({ type: "image", id: pointId, url: null });
+      try {
+        await setPointImage(projectId, pointId, null);
+      } catch {
+        setError("Falha ao remover a imagem.");
       }
     });
   }
@@ -443,13 +511,28 @@ export function PointsBoard({
             : "Nenhum ponto de QA nesta página ainda."}
         </div>
       ) : view === "kanban" ? (
-        <div className={styles.board}>
-          {boardColumns.map((column) => {
+        <div
+          className={styles.board}
+          // Colunas vazias ficam compactas para as 5 caberem em 1440px.
+          style={{
+            gridTemplateColumns: boardGridTemplate(
+              columnCards.map((c) => c.cards.length)
+            ),
+          }}
+          // Arquivo solto fora de um card: cancela (senão o navegador abriria
+          // a imagem no lugar da página). Cards tratam o próprio drop.
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "none";
+          }}
+          onDrop={(e) => {
+            if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+          }}
+        >
+          {columnCards.map(({ column, cards }) => {
             const meta = boardColumnMeta(column);
             const isChecklist = column === CHECKLIST_COLUMN;
-            const cards = visiblePoints.filter(
-              (p) => boardColumnOf(p) === column
-            );
             const isOver = dragOverColumn === column && draggingId !== null;
             // Durante o arraste, sinaliza as colunas que recusam este card.
             const isBlocked = draggingId !== null && !columnAcceptsDrag(column);
@@ -467,22 +550,26 @@ export function PointsBoard({
                 onDragOver={(e) => onColumnDragOver(e, column)}
                 onDrop={(e) => onColumnDrop(e, column)}
               >
-                <div className={styles.columnHead}>
-                  <span
-                    className={styles.columnDot}
-                    style={{ background: meta.color }}
-                  />
-                  <span className={styles.columnLabel}>{meta.label}</span>
-                  <span className={styles.columnCount}>{cards.length}</span>
-                </div>
-                {isChecklist && (
-                  <div className={styles.checklistProgress}>
-                    <span className={styles.checklistCount}>
-                      {checklist.done} de {checklist.total} auditados
-                    </span>
-                    <ProgressBar value={checklist.pct} />
+                {/* Cabeçalho fixo: a coluna cresce com a página e o título
+                    continua visível ao rolar. */}
+                <div className={styles.columnTop}>
+                  <div className={styles.columnHead}>
+                    <span
+                      className={styles.columnDot}
+                      style={{ background: meta.color }}
+                    />
+                    <span className={styles.columnLabel}>{meta.label}</span>
+                    <span className={styles.columnCount}>{cards.length}</span>
                   </div>
-                )}
+                  {isChecklist && (
+                    <div className={styles.checklistProgress}>
+                      <span className={styles.checklistCount}>
+                        {checklist.done} de {checklist.total} auditados
+                      </span>
+                      <ProgressBar value={checklist.pct} />
+                    </div>
+                  )}
+                </div>
                 <div className={styles.columnBody}>
                   {cards.map((point) => {
                     const editable = canEditPoint(point);
@@ -505,6 +592,13 @@ export function PointsBoard({
                           isFG ? (v) => changeInFigma(point.id, v) : undefined
                         }
                         onDelete={() => removePoint(point.id)}
+                        imageBusy={uploadingIds.has(point.id)}
+                        onImageFile={
+                          editable ? (f) => changeImage(point.id, f) : undefined
+                        }
+                        onImageRemove={
+                          editable ? () => removeImage(point.id) : undefined
+                        }
                       />
                     );
                   })}
@@ -567,6 +661,11 @@ export function PointsBoard({
                     >
                       {point.title}
                     </button>
+                    {point.commentCount > 0 && (
+                      <span className={styles.listComments}>
+                        <CommentCount count={point.commentCount} />
+                      </span>
+                    )}
                   </span>
                   {point.subtitle && (
                     <span className={styles.listDesc}>
@@ -673,6 +772,10 @@ export function PointsBoard({
             onStatusChange={(s) => changeStatus(open.id, s)}
             onInFigmaChange={
               isFG ? (v) => changeInFigma(open.id, v) : undefined
+            }
+            imageBusy={uploadingIds.has(open.id)}
+            onImageFile={
+              canEditPoint(open) ? (f) => changeImage(open.id, f) : undefined
             }
             onClose={() => setOpenId(null)}
           />

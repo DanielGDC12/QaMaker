@@ -1,0 +1,85 @@
+import { describe, it, expect } from "vitest";
+import {
+  boardGridTemplate,
+  COLUMN_MIN,
+  EMPTY_COLUMN_MIN,
+} from "@/components/points/board-layout";
+import {
+  CHECKLIST_COLUMN,
+  SELECTABLE_STATUSES,
+  boardColumnOf,
+  statusMenuOptions,
+} from "@/lib/constants";
+import { firstClipboardImage, validateImageFile } from "@/lib/image";
+
+const REM = 16;
+const remOf = (v: string) => Number(v.replace("rem", "")) * REM;
+
+describe("boardGridTemplate (5 colunas em 1440px)", () => {
+  it("coluna com cards divide o espaço; coluna vazia fica compacta", () => {
+    expect(boardGridTemplate([3, 0])).toBe(
+      `minmax(${COLUMN_MIN}, 1fr) minmax(${EMPTY_COLUMN_MIN}, 0.6fr)`
+    );
+  });
+
+  it("uma faixa por coluna, na ordem recebida", () => {
+    expect(boardGridTemplate([0, 1, 0, 61, 1]).split(") ")).toHaveLength(5);
+  });
+
+  it("os mínimos das 5 colunas + espaços cabem na área útil de 1440px", () => {
+    // Área útil do board em 1440px: container 1400px − 2×2rem de padding.
+    const available = 1400 - 2 * 2 * REM;
+    const gaps = 4 * 0.875 * REM;
+    expect(5 * remOf(COLUMN_MIN) + gaps).toBeLessThanOrEqual(available);
+  });
+});
+
+describe("statusMenuOptions (dropdown de status)", () => {
+  it("em pendente oferece só os status selecionáveis (sem 'voltar')", () => {
+    expect(statusMenuOptions("pendente").map((o) => o.value)).toEqual([
+      ...SELECTABLE_STATUSES,
+    ]);
+  });
+
+  it("fora de pendente oferece 'Voltar para pendente' por último", () => {
+    for (const s of ["feito", "iniciado", "nao_possivel"] as const) {
+      const opts = statusMenuOptions(s);
+      expect(opts.at(-1)).toEqual({ value: "pendente", label: "Voltar para pendente" });
+      expect(opts).toHaveLength(SELECTABLE_STATUSES.length + 1);
+    }
+  });
+
+  it("voltar para pendente segue as regras do board", () => {
+    // Ponto do checklist volta para a coluna Checklist FG…
+    expect(boardColumnOf({ status: "pendente", isDefault: true })).toBe(CHECKLIST_COLUMN);
+    // …e ponto avulso, para a coluna Pendente.
+    expect(boardColumnOf({ status: "pendente", isDefault: false })).toBe("pendente");
+  });
+});
+
+describe("firstClipboardImage (Ctrl+V)", () => {
+  const file = (type: string) => new File([new Uint8Array(10)], "image.png", { type });
+  const item = (kind: string, f: File | null, type = f?.type ?? "text/plain") => ({
+    kind,
+    type,
+    getAsFile: () => f,
+  });
+
+  it("devolve a primeira imagem colada", () => {
+    const png = file("image/png");
+    expect(firstClipboardImage({ items: [item("string", null), item("file", png)] })).toBe(png);
+  });
+
+  it("texto, arquivo que não é imagem ou área vazia → null (colar segue normal)", () => {
+    expect(firstClipboardImage({ items: [item("string", null)] })).toBeNull();
+    expect(firstClipboardImage({ items: [item("file", file("application/pdf"))] })).toBeNull();
+    expect(firstClipboardImage({ items: [] })).toBeNull();
+    expect(firstClipboardImage(null)).toBeNull();
+  });
+
+  it("não valida — GIF colado chega e é barrado por validateImageFile", () => {
+    const gif = firstClipboardImage({ items: [item("file", file("image/gif"))] });
+    expect(gif).not.toBeNull();
+    expect(validateImageFile(gif!).ok).toBe(false);
+  });
+});

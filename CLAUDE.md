@@ -40,7 +40,21 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   `iniciado` muda apenas o pill. Ponto avulso nunca entra nessa coluna;
   soltar um ponto do checklist de volta nela reabre como `pendente`. Fonte
   única: `boardColumnOf`/`statusForDrop` em `lib/constants.ts` — é regra de
-  layout do board, não de servidor (o dropdown segue oferecendo todo status).
+  layout do board, não de servidor. O dropdown (`statusMenuOptions`) oferece
+  Feito/Iniciado/Não possível e, fora de `pendente`, "Voltar para pendente";
+  a coluna resultante sai de `boardColumnOf` (checklist volta para a coluna
+  Checklist FG, avulso para Pendente). Pelo dropdown um ponto do checklist
+  pode ir a `iniciado` (só o pill muda) — o arraste não permite.
+- **Layout do Kanban** (`PointsBoard.module.css` + `board-layout.ts`): grid de
+  5 colunas que cabe em 1440px (coluna vazia compacta). As colunas crescem
+  com a página (sem scroll interno) e o cabeçalho é `sticky` — por isso o
+  `.board` não pode ter `overflow` (viraria o contêiner de rolagem e o
+  sticky pararia), exceto no fallback < 1240px.
+- **Print do ponto**: estado e upload ficam no `PointsBoard` (ação otimista
+  `image`), para card e modal mostrarem a mesma mídia. Anexar: botão 📎 no
+  card, soltar arquivo em qualquer parte do card, ou Ctrl+V no detalhe e no
+  "Novo ponto" (`firstClipboardImage`). Todos passam por `validateImageFile`
+  e `uploadImageFile` (`/api/upload`) e gravam com `setPointImage`.
 - **De/para com o Figma e links do projeto são FG-only**:
   `project_points.in_figma` (checkbox "Previsto no Figma inicial" no card,
   lista, modal e "Novo ponto") e `projects.figma_url`/`admin_url`. As actions

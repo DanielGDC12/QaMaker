@@ -37,6 +37,25 @@ export const SELECTABLE_STATUSES: readonly PointStatus[] = [
   "nao_possivel",
 ];
 
+/**
+ * Opções do dropdown de status a partir do status atual: os selecionáveis e,
+ * se o ponto já saiu de "pendente", a opção de desfazer. A coluna resultante
+ * segue `boardColumnOf` — ponto do checklist que volta a "pendente" retorna à
+ * coluna Checklist FG; ponto avulso, à coluna Pendente.
+ */
+export function statusMenuOptions(
+  current: PointStatus
+): { value: PointStatus; label: string }[] {
+  const options = SELECTABLE_STATUSES.map((s) => ({
+    value: s,
+    label: POINT_STATUS_META[s].label,
+  }));
+  if (current !== "pendente") {
+    options.push({ value: "pendente", label: "Voltar para pendente" });
+  }
+  return options;
+}
+
 /* ── Colunas do Kanban ────────────────────────────────────────
    O board NÃO é 1:1 com o status: o checklist padrão da FG
    (`project_points.is_default`, cópia de checklist_template_items) fica retido

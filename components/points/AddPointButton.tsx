@@ -1,10 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui";
 import { CATEGORIES } from "@/lib/constants";
-import { ACCEPT_ATTR, validateImageFile } from "@/lib/image";
+import {
+  ACCEPT_ATTR,
+  firstClipboardImage,
+  validateImageFile,
+} from "@/lib/image";
 import { addPoint } from "@/app/projetos/[id]/actions";
+import { uploadImageFile } from "./upload-image";
 import styles from "./AddPointButton.module.css";
 
 export function AddPointButton({
@@ -51,7 +56,8 @@ export function AddPointButton({
     setError(null);
   }
 
-  function pickFile(f: File) {
+  // Estável (só usa setters): também é chamado pelo listener de colar.
+  const pickFile = useCallback((f: File) => {
     const check = validateImageFile({ type: f.type, size: f.size });
     if (!check.ok) {
       setError(check.error);
@@ -60,7 +66,22 @@ export function AddPointButton({
     setError(null);
     setFile(f);
     setPreview(URL.createObjectURL(f));
-  }
+  }, []);
+
+  // Ctrl+V com imagem, com o diálogo aberto (foco em um campo ou não), vira
+  // o print do ponto — mesma validação do arrastar/escolher. Colar texto
+  // segue normal.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (pending || !dialogRef.current?.open) return;
+      const image = firstClipboardImage(e.clipboardData);
+      if (!image) return;
+      e.preventDefault();
+      pickFile(image);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [pending, pickFile]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -71,18 +92,7 @@ export function AddPointButton({
     try {
       // 1) Upload do print (se houver) — criação fica atômica: o ponto já
       //    nasce com a URL do Blob, sem estado intermediário.
-      let uploadedUrl: string | null = null;
-      if (file) {
-        const up = new FormData();
-        up.append("file", file);
-        up.append("projectId", projectId);
-        const res = await fetch("/api/upload", { method: "POST", body: up });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error ?? "Falha ao enviar a imagem.");
-        }
-        uploadedUrl = (await res.json()).url as string;
-      }
+      const uploadedUrl = file ? await uploadImageFile(projectId, file) : null;
 
       // 2) Cria o ponto. Monta o FormData só com os campos de texto
       //    (o input de arquivo não tem `name`, então não entra aqui).
@@ -238,7 +248,9 @@ export function AddPointButton({
                   strokeLinejoin="round"
                 />
               </svg>
-              <span className={styles.dropText}>Arraste o print ou clique</span>
+              <span className={styles.dropText}>
+                Arraste o print, clique ou cole (Ctrl+V)
+              </span>
             </button>
           )}
           {/* Sem `name`: o arquivo é lido do estado, não vai no FormData da action. */}
