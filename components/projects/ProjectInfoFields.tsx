@@ -1,10 +1,15 @@
-import { PLATFORMS } from "@/lib/project-fields";
+"use client";
+
+import { useState } from "react";
+import { PLATFORMS, PROJECT_TYPES } from "@/lib/project-fields";
 import { PROJECT_URL_MAX } from "@/lib/project-links";
 import { PROJECT_ROLE_META } from "@/lib/project-roles";
+import { templateItemApplies } from "@/lib/checklist-template";
 import styles from "./ProjectInfoFields.module.css";
 
 interface Defaults {
   platform?: string | null;
+  projectType?: string | null;
   storeUrl?: string | null;
   runrunUrl?: string | null;
   figmaUrl?: string | null;
@@ -23,16 +28,30 @@ const URL_FIELDS = [
  * modal "Novo projeto" e "Editar dados do projeto". Com `users`, mostra
  * também Dev e Atendimento (só na criação — depois eles são trocados pelos
  * seletores do cabeçalho). Inputs não controlados: o form lê pelo `name`.
+ * Com `templateScopes` (criação), mostra quantos itens do Checklist FG
+ * serão copiados para a plataforma/tipo escolhidos.
  */
 export function ProjectInfoFields({
   idPrefix,
   defaults = {},
   users,
+  templateScopes,
 }: {
   idPrefix: string;
   defaults?: Defaults;
   users?: { email: string; name: string }[];
+  templateScopes?: { platforms: string[]; projectTypes: string[] }[];
 }) {
+  // Só para a prévia da contagem — os selects continuam não controlados.
+  const [platform, setPlatform] = useState(defaults.platform ?? "");
+  const [projectType, setProjectType] = useState(defaults.projectType ?? "");
+  const copied = templateScopes?.filter((item) =>
+    templateItemApplies(item, {
+      platform: platform || null,
+      projectType: projectType || null,
+    })
+  ).length;
+
   return (
     <div className={styles.grid}>
       <div className={styles.field}>
@@ -44,6 +63,7 @@ export function ProjectInfoFields({
           name="platform"
           className={styles.input}
           defaultValue={defaults.platform ?? ""}
+          onChange={(e) => setPlatform(e.target.value)}
         >
           <option value="">Não informada</option>
           {PLATFORMS.map((p) => (
@@ -53,6 +73,37 @@ export function ProjectInfoFields({
           ))}
         </select>
       </div>
+
+      <div className={styles.field}>
+        <label className={styles.label} htmlFor={`${idPrefix}-projectType`}>
+          Tipo de projeto
+        </label>
+        <select
+          id={`${idPrefix}-projectType`}
+          name="projectType"
+          className={styles.input}
+          defaultValue={defaults.projectType ?? ""}
+          onChange={(e) => setProjectType(e.target.value)}
+        >
+          <option value="">Não informado</option>
+          {PROJECT_TYPES.map((t) => (
+            <option key={t.value} value={t.value}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {copied !== undefined && (
+        <p className={styles.preview}>
+          {copied === 1
+            ? "1 item do Checklist FG será copiado"
+            : `${copied} itens do Checklist FG serão copiados`}
+          {templateScopes && copied < templateScopes.length &&
+            ` (de ${templateScopes.length} — os demais são de outras plataformas/tipos)`}
+          .
+        </p>
+      )}
 
       {URL_FIELDS.map((f) => (
         <div key={f.name} className={styles.field}>

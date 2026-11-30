@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { listProjectsWithProgress, listUsers } from "@/lib/db/queries";
+import {
+  listChecklistTemplate,
+  listProjectsWithProgress,
+  listUsers,
+} from "@/lib/db/queries";
 import { getFGUser } from "@/lib/auth-guard";
 import { ProjectRow } from "@/components/projects/ProjectRow";
 import { NewProjectButton } from "@/components/projects/NewProjectButton";
@@ -42,10 +46,16 @@ export default async function ProjetosPage({
   // com as abas de status. Tudo na URL.
   const filters = parseProjectFilters(query);
 
-  const [allProjects, users] = await Promise.all([
+  const [allProjects, users, template] = await Promise.all([
     listProjectsWithProgress(),
     listUsers(),
+    listChecklistTemplate(),
   ]);
+  // Só o escopo de cada item — prévia de quantos serão copiados no modal.
+  const templateScopes = template.map((t) => ({
+    platforms: t.platforms,
+    projectTypes: t.projectTypes,
+  }));
   const withStatus = allProjects.map((p) => ({ ...p, status: deriveProjectStatus(p.pct) }));
   // Os contadores das abas respeitam a busca e os filtros.
   const filtered = withStatus.filter((p) => matchesProjectFilters(p, filters));
@@ -61,7 +71,7 @@ export default async function ProjetosPage({
           <h1 className={styles.title}>Projetos</h1>
         </div>
         <div className={styles.headActions}>
-          <NewProjectButton users={users} />
+          <NewProjectButton users={users} templateScopes={templateScopes} />
         </div>
       </div>
 
@@ -86,7 +96,7 @@ export default async function ProjetosPage({
             Crie o primeiro projeto para começar uma auditoria. Depois é só
             adicionar os pontos de QA de cada página.
           </p>
-          <NewProjectButton users={users} />
+          <NewProjectButton users={users} templateScopes={templateScopes} />
         </div>
       ) : (
         <>

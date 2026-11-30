@@ -31,7 +31,7 @@ describe("parseProjectInfo (plataforma + links do projeto)", () => {
   it("tudo vazio → nulls (dados antigos continuam 'não informado')", () => {
     expect(parseProjectInfo(emptyInfo)).toEqual({
       ok: true,
-      value: { platform: null, storeUrl: null, runrunUrl: null, figmaUrl: null, adminUrl: null },
+      value: { platform: null, projectType: null, storeUrl: null, runrunUrl: null, figmaUrl: null, adminUrl: null },
     });
   });
 
@@ -188,10 +188,17 @@ describe("filtros do projeto (URL)", () => {
 
 describe("fora do escopo (pedidos fora do layout aprovado)", () => {
   it("só ponto avulso e não previsto no Figma", () => {
-    expect(isOutOfScope({ isDefault: false, inFigma: false })).toBe(true);
-    expect(isOutOfScope({ isDefault: false, inFigma: true })).toBe(false);
+    const s = "pendente" as const;
+    expect(isOutOfScope({ isDefault: false, inFigma: false, status: s })).toBe(true);
+    expect(isOutOfScope({ isDefault: false, inFigma: true, status: s })).toBe(false);
     // checklist padrão nunca entra na conta
-    expect(isOutOfScope({ isDefault: true, inFigma: false })).toBe(false);
+    expect(isOutOfScope({ isDefault: true, inFigma: false, status: s })).toBe(false);
+  });
+
+  it("“Não se aplica” não entra no orçamento de horas extras", () => {
+    expect(
+      isOutOfScope({ isDefault: false, inFigma: false, status: "nao_se_aplica" })
+    ).toBe(false);
   });
 
   it("o filtro usa a mesma regra do contador", () => {

@@ -1,4 +1,4 @@
-import { eq, asc, desc, sql, and, isNull, notInArray } from "drizzle-orm";
+import { eq, asc, desc, sql, and, isNull, inArray, notInArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
 import {
@@ -8,16 +8,26 @@ import {
   users,
   apiTokens,
   pointComments,
+  pointEvents,
   checklistTemplateItems,
 } from "./schema";
-import type { PointStatus, Category } from "@/lib/constants";
-import type { ChecklistItemInput } from "@/lib/checklist-template";
+import {
+  DONE_STATUSES,
+  EXCLUDED_STATUSES,
+  type PointStatus,
+  type Category,
+} from "@/lib/constants";
+import {
+  templateItemApplies,
+  type ChecklistItemInput,
+} from "@/lib/checklist-template";
 import type { Actor } from "@/lib/auth-guard";
 import { actorDisplayName } from "@/lib/point-audit";
 import { HIDDEN_USER_EMAILS } from "@/lib/hidden-users";
 import type { ProjectRole } from "@/lib/project-roles";
 import type { ProjectInfo } from "@/lib/project-fields";
 import type { Device, Priority } from "@/lib/point-fields";
+import type { PointEventInput, PointEventView } from "@/lib/point-events";
 
 /* ── Usuários ─────────────────────────────────────────────── */
 export async function upsertUser(u: {
@@ -64,11 +74,18 @@ export interface ProjectWithProgress {
   pct: number;
 }
 
+/**
+ * Agregados de progresso em SQL, montados das mesmas constantes de
+ * `calcProgress`: "não se aplica" sai do total; feito/não possível contam.
+ */
+const progressTotalSql = sql<number>`count(${projectPoints.id}) filter (where ${notInArray(projectPoints.status, [...EXCLUDED_STATUSES])})`;
+const progressDoneSql = sql<number>`count(${projectPoints.id}) filter (where ${inArray(projectPoints.status, [...DONE_STATUSES])})`;
+
 export async function listProjectsWithProgress(): Promise<
   ProjectWithProgress[]
 > {
-  const doneFilter = sql<number>`count(*) filter (where ${projectPoints.status} in ('feito','nao_possivel'))`;
-  const totalCount = sql<number>`count(${projectPoints.id})`;
+  const doneFilter = progressDoneSql;
+  const totalCount = progressTotalSql;
   const devUser = alias(users, "dev_user");
   const atendimentoUser = alias(users, "atendimento_user");
 
@@ -113,10 +130,7 @@ export async function getProjectProgress(
   projectId: string
 ): Promise<{ total: number; done: number }> {
   const [row] = await db
-    .select({
-      total: sql<number>`count(${projectPoints.id})`,
-      done: sql<number>`count(*) filter (where ${projectPoints.status} in ('feito','nao_possivel'))`,
-    })
+    .select({ total: progressTotalSql, done: progressDoneSql })
     .from(projectPoints)
     .where(eq(projectPoints.projectId, projectId));
   return { total: Number(row?.total ?? 0), done: Number(row?.done ?? 0) };
@@ -242,6 +256,7 @@ export async function getProjectPoints(
       assigneeEmail: projectPoints.assigneeEmail,
       priority: projectPoints.priority,
       device: projectPoints.device,
+      reopenCount: projectPoints.reopenCount,
       assigneeName: assigneeUser.name,
       assigneeAvatarUrl: assigneeUser.avatarUrl,
       createdByShareName: createdByShare.displayName,
@@ -311,25 +326,31 @@ export async function getProjectPoints(
    que os dois inserts caibam num único `db.batch()` — o driver neon-http não
    suporta `db.transaction()`, mas o batch vai numa só requisição
    transacional, então nunca sobra projeto sem pontos (nem pontos sem
-   projeto). */
+   projeto). Só entram os itens que valem para a plataforma e o tipo do
+   projeto (`templateItemApplies`; sem plataforma/tipo informado = todos). */
 export async function createProject(
   name: string,
   createdBy: string,
   // A extensão (/api/ext/projects) cria só com nome; a UI manda plataforma,
-  // links e responsáveis (já validados na action).
+  // tipo, links e responsáveis (já validados na action).
   extra: Partial<ProjectInfo> & {
     devEmail?: string | null;
     atendimentoEmail?: string | null;
   } = {}
 ): Promise<string> {
   const id = crypto.randomUUID();
-  const template = await listChecklistTemplate();
+  const template = (await listChecklistTemplate()).filter((item) =>
+    templateItemApplies(item, {
+      platform: extra.platform ?? null,
+      projectType: extra.projectType ?? null,
+    })
+  );
   const insertProject = db
     .insert(projects)
     .values({ id, name, createdBy, ...extra });
 
-  // Template vazio (todos os itens removidos na aba Checklist FG): o projeto
-  // nasce sem pontos — o Drizzle não aceita insert com lista vazia.
+  // Nenhum item aplicável (ou template vazio): o projeto nasce sem pontos —
+  // o Drizzle não aceita insert com lista vazia.
   if (template.length === 0) {
     await insertProject;
     return id;
@@ -372,14 +393,86 @@ export async function updateProjectPoint(
     device?: Device | null;
     assigneeEmail?: string | null;
   },
-  updatedBy: string
+  updatedBy: string,
+  /**
+   * Histórico: o evento vai no MESMO `db.batch` da alteração (uma
+   * requisição transacional — neon-http não tem `db.transaction()`), então
+   * nunca há alteração sem registro nem registro sem alteração.
+   * `incrementReopen` soma 1 ao contador de reaberturas no mesmo UPDATE.
+   */
+  history?: {
+    event: PointEventInput;
+    actor: { id: string; isExternal: boolean };
+    incrementReopen?: boolean;
+  }
 ) {
-  const [row] = await db
+  const update = db
     .update(projectPoints)
-    .set({ ...patch, updatedBy, updatedAt: new Date() })
+    .set({
+      ...patch,
+      ...(history?.incrementReopen
+        ? { reopenCount: sql`${projectPoints.reopenCount} + 1` }
+        : {}),
+      updatedBy,
+      updatedAt: new Date(),
+    })
     .where(eq(projectPoints.id, pointId))
     .returning();
-  return row ?? null;
+
+  if (!history) {
+    const [row] = await update;
+    return row ?? null;
+  }
+
+  const [rows] = await db.batch([
+    update,
+    db.insert(pointEvents).values({
+      pointId,
+      type: history.event.type,
+      data: history.event.data,
+      actorId: history.actor.id,
+      actorIsExternal: history.actor.isExternal,
+    }),
+  ]);
+  return rows[0] ?? null;
+}
+
+/** Linha do tempo do ponto: eventos com o nome do ator (FG ou externo). */
+export async function listPointEvents(pointId: string): Promise<PointEventView[]> {
+  const actorShare = alias(projectShares, "event_actor_share");
+  const actorUser = alias(users, "event_actor_user");
+  const rows = await db
+    .select({
+      id: pointEvents.id,
+      type: pointEvents.type,
+      data: pointEvents.data,
+      createdAt: pointEvents.createdAt,
+      actorId: pointEvents.actorId,
+      shareName: actorShare.displayName,
+      userName: actorUser.name,
+    })
+    .from(pointEvents)
+    .leftJoin(actorUser, eq(pointEvents.actorId, actorUser.email))
+    .leftJoin(actorShare, sql`${pointEvents.actorId} = ${actorShare.id}::text`)
+    .where(eq(pointEvents.pointId, pointId))
+    .orderBy(asc(pointEvents.createdAt));
+
+  return rows.map((r) => ({
+    id: r.id,
+    type: r.type,
+    data: r.data,
+    createdAt: r.createdAt,
+    actorName: actorDisplayName(r.actorId, r.shareName, r.userName) ?? "Alguém",
+  }));
+}
+
+/** Nome de um usuário FG (para gravar no evento de atribuição). */
+export async function getUserName(email: string): Promise<string | null> {
+  const [row] = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.email, email));
+  return row?.name ?? null;
 }
 
 /**

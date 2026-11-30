@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui";
 import { setProjectInfoAction } from "@/app/projetos/[id]/actions";
-import { platformLabel, type ProjectLinkKey } from "@/lib/project-fields";
+import {
+  platformLabel,
+  projectTypeLabel,
+  type ProjectLinkKey,
+} from "@/lib/project-fields";
 import { ProjectInfoFields } from "./ProjectInfoFields";
 import styles from "./ProjectLinks.module.css";
 
@@ -11,6 +15,7 @@ interface Props {
   projectId: string;
   info: {
     platform: string | null;
+    projectType: string | null;
     storeUrl: string | null;
     runrunUrl: string | null;
     figmaUrl: string | null;
@@ -69,6 +74,7 @@ export function ProjectLinks({ projectId, info }: Props) {
       const field = (k: string) => String(fd.get(k) ?? "");
       const res = await setProjectInfoAction(projectId, {
         platform: field("platform"),
+        projectType: field("projectType"),
         storeUrl: field("storeUrl"),
         runrunUrl: field("runrunUrl"),
         figmaUrl: field("figmaUrl"),
@@ -98,12 +104,14 @@ export function ProjectLinks({ projectId, info }: Props) {
   }, [pending]);
 
   const platform = platformLabel(info.platform);
+  const projectType = projectTypeLabel(info.projectType);
   const filled = LINKS.filter((l) => info[l.key]);
 
   return (
     <>
       <div className={styles.row}>
         {platform && <span className={styles.platform}>{platform}</span>}
+        {projectType && <span className={styles.platform}>{projectType}</span>}
         {filled.map((l) => (
           <a
             key={l.key}
@@ -119,7 +127,7 @@ export function ProjectLinks({ projectId, info }: Props) {
           </a>
         ))}
         <button type="button" className={styles.edit} onClick={open}>
-          {platform || filled.length > 0
+          {platform || projectType || filled.length > 0
             ? "Editar dados do projeto"
             : "Adicionar plataforma e links"}
         </button>

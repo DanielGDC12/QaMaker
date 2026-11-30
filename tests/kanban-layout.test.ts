@@ -31,7 +31,7 @@ describe("boardGridTemplate (5 colunas em 1440px)", () => {
     // Legibilidade antes de caber: abaixo disso a página rola na horizontal.
     expect(remOf(COLUMN_MIN)).toBeGreaterThanOrEqual(224);
     expect(remOf(EMPTY_COLUMN_MIN)).toBeLessThan(remOf(COLUMN_MIN));
-    expect(BOARD_COLUMN_ORDER).toHaveLength(6);
+    expect(BOARD_COLUMN_ORDER).toHaveLength(7); // inclui "Não se aplica" (recolhida)
   });
 
   it("em 1920px as 6 colunas com cards cabem sem rolar", () => {

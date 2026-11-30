@@ -32,6 +32,7 @@ export async function createProject(
 
   const info = parseProjectInfo({
     platform: field("platform"),
+    projectType: field("projectType"),
     storeUrl: field("storeUrl"),
     runrunUrl: field("runrunUrl"),
     figmaUrl: field("figmaUrl"),

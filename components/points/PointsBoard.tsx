@@ -54,6 +54,7 @@ import {
   setPointImage,
   updatePointFieldsAction,
   setPointAssigneeAction,
+  reopenPointAction,
   type PointDetailsState,
 } from "@/app/projetos/[id]/actions";
 import { validateImageFile } from "@/lib/image";
@@ -69,7 +70,12 @@ import { uploadImageFile } from "./upload-image";
 import { boardGridTemplate } from "./board-layout";
 import { CommentCount } from "./CommentCount";
 import { PointFiltersBar } from "./PointFiltersBar";
-import { AssigneeBadge, DeviceBadge, PriorityBadge } from "./TriageBadges";
+import {
+  AssigneeBadge,
+  DeviceBadge,
+  PriorityBadge,
+  ReopenBadge,
+} from "./TriageBadges";
 import styles from "./PointsBoard.module.css";
 
 interface Props {
@@ -99,7 +105,7 @@ type Action =
       type: "triage";
       id: string;
       patch: Partial<
-        Pick<ProjectPointWithActor, "priority" | "device" | "assigneeEmail" | "assigneeName" | "assigneeAvatarUrl">
+        Pick<ProjectPointWithActor, "priority" | "device" | "assigneeEmail" | "assigneeName" | "assigneeAvatarUrl" | "reopenCount">
       >;
     }
   | { type: "delete"; id: string };
@@ -202,7 +208,10 @@ export function PointsBoard({
     });
   }, [view, filters, urlPointId]);
 
-  const { pct, done, total } = calcProgress(points);
+  const { pct, done, total, excluded } = calcProgress(points);
+  // Coluna "Não se aplica": recolhida por padrão (só contagem + alvo de
+  // soltura); expande com um clique.
+  const [naExpanded, setNaExpanded] = useState(false);
 
   // Ordem canônica (página → display_order): base para numeração estável e
   // para a ordem dos cards dentro de cada coluna.
@@ -251,6 +260,30 @@ export function PointsBoard({
     column,
     cards: visiblePoints.filter((p) => boardColumnOf(p) === column),
   }));
+
+  // Larguras das colunas — as mesmas na faixa de cabeçalhos e no board.
+  const boardTemplate = boardGridTemplate(
+    columnCards.map((c) => ({
+      count: c.cards.length,
+      collapsed: c.column === "nao_se_aplica" && !naExpanded,
+    }))
+  );
+
+  /** Classes de estado de uma coluna (iguais no cabeçalho e no corpo). */
+  function columnClass(column: BoardColumn, base: string) {
+    const isOver = dragOverColumn === column && draggingId !== null;
+    // Durante o arraste, sinaliza as colunas que recusam este card.
+    const isBlocked = draggingId !== null && !columnAcceptsDrag(column);
+    return [
+      base,
+      column === CHECKLIST_COLUMN ? styles.columnChecklist : "",
+      column === "nao_se_aplica" && !naExpanded ? styles.columnCollapsed : "",
+      isOver ? styles.columnOver : "",
+      isBlocked ? styles.columnBlocked : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
 
   function canEditPoint(point: ProjectPointWithActor) {
     // FG age em tudo; externo só nos pontos que ele mesmo criou.
@@ -335,6 +368,32 @@ export function PointsBoard({
         if ("error" in res) setError(res.error);
       } catch {
         setError("Não foi possível salvar. Tente novamente.");
+      }
+    });
+  }
+
+  /**
+   * Reabre um ponto entregue (validação reprovou): volta para Iniciado e o
+   * contador sobe na hora; o servidor grava o histórico e avisa quem corrige.
+   */
+  function reopenPoint(pointId: string, reason: string) {
+    setError(null);
+    const current = points.find((p) => p.id === pointId);
+    startTransition(async () => {
+      applyOptimistic({ type: "status", id: pointId, status: "iniciado" });
+      applyOptimistic({
+        type: "triage",
+        id: pointId,
+        patch: { reopenCount: (current?.reopenCount ?? 0) + 1 },
+      });
+      setPendingId(pointId);
+      try {
+        const res = await reopenPointAction(projectId, pointId, reason);
+        if ("error" in res) setError(res.error);
+      } catch {
+        setError("Não foi possível reabrir. Tente novamente.");
+      } finally {
+        setPendingId(null);
       }
     });
   }
@@ -470,6 +529,15 @@ export function PointsBoard({
             <span className={styles.bigPct}>{pct}%</span>
             <span className={styles.count}>
               {done} de {total} pontos auditados
+              {excluded > 0 && (
+                <span
+                  className={styles.countExcluded}
+                  title="“Não se aplica” não entra no progresso"
+                >
+                  {" "}
+                  · {excluded} não se {excluded === 1 ? "aplica" : "aplicam"}
+                </span>
+              )}
             </span>
             <div className={styles.barTrack}>
               <ProgressBar value={pct} size="lg" />
@@ -635,12 +703,8 @@ export function PointsBoard({
       ) : view === "kanban" ? (
         <div
           className={styles.board}
-          // Colunas vazias ficam compactas para as 5 caberem em 1440px.
-          style={{
-            gridTemplateColumns: boardGridTemplate(
-              columnCards.map((c) => c.cards.length)
-            ),
-          }}
+          // Colunas vazias ficam compactas; "Não se aplica" recolhida é estreita.
+          style={{ gridTemplateColumns: boardTemplate }}
           // Arquivo solto fora de um card: cancela (senão o navegador abriria
           // a imagem no lugar da página). Cards tratam o próprio drop.
           onDragOver={(e) => {
@@ -655,43 +719,66 @@ export function PointsBoard({
           {columnCards.map(({ column, cards }) => {
             const meta = boardColumnMeta(column);
             const isChecklist = column === CHECKLIST_COLUMN;
-            const isOver = dragOverColumn === column && draggingId !== null;
-            // Durante o arraste, sinaliza as colunas que recusam este card.
-            const isBlocked = draggingId !== null && !columnAcceptsDrag(column);
+            const isNa = column === "nao_se_aplica";
+            const collapsed = isNa && !naExpanded;
+            const head = (
+              <div className={styles.columnTop}>
+                <div className={styles.columnHead}>
+                  <span className={styles.columnDot} style={{ background: meta.color }} />
+                  <span className={styles.columnLabel}>{meta.label}</span>
+                  <span className={styles.columnCount}>{cards.length}</span>
+                  {isNa && !collapsed && (
+                    <button
+                      type="button"
+                      className={styles.collapseLink}
+                      onClick={() => setNaExpanded(false)}
+                    >
+                      Recolher
+                    </button>
+                  )}
+                </div>
+                {isChecklist && (
+                  <div className={styles.checklistProgress}>
+                    <span className={styles.checklistCount}>
+                      {checklist.done} de {checklist.total} auditados
+                    </span>
+                    <ProgressBar value={checklist.pct} />
+                  </div>
+                )}
+              </div>
+            );
+            if (collapsed) {
+              // Recolhida: só a contagem, mas segue aceitando cards soltos.
+              return (
+                <section
+                  key={column}
+                  className={columnClass(column, styles.column)}
+                  onDragOver={(e) => onColumnDragOver(e, column)}
+                  onDrop={(e) => onColumnDrop(e, column)}
+                  aria-label={`${meta.label}: ${cards.length} pontos (recolhida)`}
+                >
+                  {head}
+                  <button
+                    type="button"
+                    className={styles.collapseBtn}
+                    onClick={() => setNaExpanded(true)}
+                    disabled={cards.length === 0}
+                  >
+                    {draggingId ? "Solte aqui" : cards.length > 0 ? "Mostrar" : "Vazia"}
+                  </button>
+                </section>
+              );
+            }
             return (
               <section
                 key={column}
-                className={[
-                  styles.column,
-                  isChecklist ? styles.columnChecklist : "",
-                  isOver ? styles.columnOver : "",
-                  isBlocked ? styles.columnBlocked : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
+                className={columnClass(column, styles.column)}
                 onDragOver={(e) => onColumnDragOver(e, column)}
                 onDrop={(e) => onColumnDrop(e, column)}
+                aria-label={meta.label}
               >
-                {/* Cabeçalho fixo: a coluna cresce com a página e o título
-                    continua visível ao rolar. */}
-                <div className={styles.columnTop}>
-                  <div className={styles.columnHead}>
-                    <span
-                      className={styles.columnDot}
-                      style={{ background: meta.color }}
-                    />
-                    <span className={styles.columnLabel}>{meta.label}</span>
-                    <span className={styles.columnCount}>{cards.length}</span>
-                  </div>
-                  {isChecklist && (
-                    <div className={styles.checklistProgress}>
-                      <span className={styles.checklistCount}>
-                        {checklist.done} de {checklist.total} auditados
-                      </span>
-                      <ProgressBar value={checklist.pct} />
-                    </div>
-                  )}
-                </div>
+                {head}
+                {/* Cada coluna rola os próprios cards (altura fixa do board). */}
                 <div className={styles.columnBody}>
                   {cards.map((point) => {
                     const editable = canEditPoint(point);
@@ -776,10 +863,11 @@ export function PointsBoard({
                     {point.isDefault && (
                       <span className={styles.listChecklistTag}>Checklist FG</span>
                     )}
-                    {(point.priority || point.device) && (
+                    {(point.priority || point.device || point.reopenCount > 0) && (
                       <span className={styles.listTriage}>
                         <PriorityBadge value={point.priority} />
                         <DeviceBadge value={point.device} />
+                        <ReopenBadge count={point.reopenCount} status={point.status} />
                       </span>
                     )}
                     <button
@@ -923,6 +1011,7 @@ export function PointsBoard({
             onAssigneeChange={
               isFG ? (email) => changeAssignee(open.id, email) : undefined
             }
+            onReopen={(reason) => reopenPoint(open.id, reason)}
             onClose={() => setOpenId(null)}
           />
         );

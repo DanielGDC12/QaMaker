@@ -255,6 +255,94 @@
   font-weight: var(--fw-bold);
   letter-spacing: var(--tracking-snug);
   color: var(--fg-bordo-ink);
+  margin-right: auto;
+}
+
+/* Reabrir (ponto entregue reprovado na validação). */
+.reopenBtn {
+  height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--fg-vermelho);
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+  font-size: 0.8125rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-vermelho);
+  transition: background 0.14s ease;
+}
+.reopenBtn:hover {
+  background: var(--bordo-weak);
+}
+.reopenBox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+  padding: 0.875rem;
+  border: 1px solid var(--fg-vermelho);
+  border-radius: var(--radius-md);
+  background: var(--bordo-weak);
+}
+.reopenLabel {
+  font-size: 0.8125rem;
+  font-weight: var(--fw-bold);
+  color: var(--fg-bordo-ink);
+}
+.reopenLabel span {
+  font-weight: var(--fw-regular);
+  color: var(--fg-placeholder);
+}
+.reopenActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* Linha do tempo: cabeçalho + eventos do histórico (compactos). */
+.activityHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.onlyComments {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: 0.875rem;
+  font-size: 0.75rem;
+  color: var(--fg-cinza);
+  cursor: pointer;
+}
+.event {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.25rem 0 0.25rem 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--fg-cinza);
+}
+.eventDot {
+  flex: 0 0 0.4375rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--fg-gray-300);
+  transform: translateY(-1px);
+}
+.eventText {
+  flex: 1;
+  min-width: 0;
+  line-height: var(--lh-body);
+}
+.eventText strong {
+  font-weight: var(--fw-semibold);
+  color: var(--fg-bordo-ink);
+}
+.eventReason {
+  display: block;
+  margin-top: 0.15rem;
+  font-style: italic;
 }
 
 .statusStatic {

@@ -1,4 +1,5 @@
 import { deviceLabel, priorityMeta } from "@/lib/point-fields";
+import { CLOSED_STATUSES, type PointStatus } from "@/lib/constants";
 import styles from "./TriageBadges.module.css";
 
 /** Selo de prioridade (Bloqueante → Baixa). Nada se não houver prioridade. */
@@ -39,6 +40,24 @@ export function DeviceBadge({ value }: { value: string | null }) {
           {MOBILE}
         </svg>
       )}
+    </span>
+  );
+}
+
+/**
+ * Reabertura: enquanto o ponto não volta a ser resolvido, selo "Reaberto"
+ * em destaque; depois, só o contador discreto (↺ N) — histórico de qualidade.
+ */
+export function ReopenBadge({ count, status }: { count: number; status: PointStatus }) {
+  if (count <= 0) return null;
+  const vezes = `${count} ${count === 1 ? "vez" : "vezes"}`;
+  return CLOSED_STATUSES.includes(status) ? (
+    <span className={styles.reopenCount} title={`Reaberto ${vezes}`}>
+      ↺ {count}
+    </span>
+  ) : (
+    <span className={styles.reopened} title={`Validação reprovou — reaberto ${vezes}`}>
+      Reaberto{count > 1 ? ` ↺${count}` : ""}
     </span>
   );
 }

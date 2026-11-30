@@ -50,6 +50,18 @@ select.input {
   padding-right: 2.5rem;
 }
 
+/* Prévia: quantos itens do Checklist FG o projeto vai receber. */
+.preview {
+  grid-column: 1 / -1;
+  margin-top: -0.25rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--bordo-weak);
+  font-size: 0.8125rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-vermelho);
+}
+
 .hint {
   grid-column: 1 / -1;
   font-size: 0.75rem;

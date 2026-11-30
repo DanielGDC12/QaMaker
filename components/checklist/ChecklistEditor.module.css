@@ -176,6 +176,61 @@ select.input {
   line-height: var(--lh-body);
   overflow-wrap: anywhere;
 }
+/* Escopo do item (plataformas/tipos). Sem escopo = vale para todos. */
+.itemScope {
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-vermelho);
+}
+
+/* Seleção de plataformas/tipos (botões liga/desliga). */
+.scope {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.scopeGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+.scopeLabel {
+  min-width: 8.5rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-cinza);
+}
+.scopeAll {
+  font-style: normal;
+  font-weight: var(--fw-regular);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--fg-placeholder);
+}
+.scopeChip {
+  height: 1.75rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  font-size: 0.75rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-cinza);
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.scopeChip:hover:not(:disabled) {
+  border-color: var(--fg-gray-400);
+}
+.scopeChip[aria-pressed="true"] {
+  border-color: var(--fg-vermelho);
+  background: var(--bordo-weak);
+  color: var(--fg-vermelho);
+}
 
 .rowActions {
   display: flex;

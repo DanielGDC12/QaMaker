@@ -5,7 +5,13 @@ import { Button } from "@/components/ui";
 import { LinkifiedText } from "@/components/ui/LinkifiedText";
 import { StatusDropdown } from "./StatusDropdown";
 import { FigmaCheckbox } from "./FigmaCheckbox";
-import { CATEGORIES, POINT_STATUS_META, type PointStatus } from "@/lib/constants";
+import {
+  CATEGORIES,
+  POINT_STATUS_META,
+  canReopen,
+  type PointStatus,
+} from "@/lib/constants";
+import { describeEvent, type PointEventView } from "@/lib/point-events";
 import { isVideoUrl } from "@/lib/media";
 import { ACCEPT_ATTR, firstClipboardImage } from "@/lib/image";
 import { DEVICES, PRIORITIES } from "@/lib/point-fields";
@@ -17,7 +23,7 @@ import { useNow } from "@/lib/use-now";
 import { POINT_TITLE_MAX, type PointDetailsInput } from "@/lib/point-details";
 import type { ProjectPointWithActor, PointCommentView } from "@/lib/db/queries";
 import {
-  getPointCommentsAction,
+  getPointActivityAction,
   addCommentAction,
   deleteCommentAction,
   type PointDetailsState,
@@ -64,6 +70,8 @@ interface Props {
   users?: { email: string; name: string }[];
   /** Responsável pela correção — só passado para FG. */
   onAssigneeChange?: (email: string | null) => void;
+  /** Reabre o ponto entregue (volta para Iniciado) com motivo opcional. */
+  onReopen?: (reason: string) => void;
   onClose: () => void;
 }
 
@@ -83,10 +91,16 @@ export function PointDetailModal({
   onTriageChange,
   users = [],
   onAssigneeChange,
+  onReopen,
   onClose,
 }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [comments, setComments] = useState<PointCommentView[] | null>(null);
+  const [events, setEvents] = useState<PointEventView[]>([]);
+  // Linha do tempo: comentários + histórico; o filtro esconde os eventos.
+  const [onlyComments, setOnlyComments] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const [reopenReason, setReopenReason] = useState("");
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -133,18 +147,23 @@ export function PointDetailModal({
     return () => document.removeEventListener("paste", onPaste);
   }, [onImageFile]);
 
-  // Carrega os comentários ao abrir.
+  // Carrega comentários + histórico ao abrir e de novo sempre que o ponto
+  // muda no servidor (updatedAt novo após uma action) — o evento recém-
+  // gravado aparece na linha do tempo.
+  const updatedKey = String(point.updatedAt);
   useEffect(() => {
     let alive = true;
-    getPointCommentsAction(point.projectId, point.id).then((res) => {
+    getPointActivityAction(point.projectId, point.id).then((res) => {
       if (!alive) return;
-      if ("ok" in res) setComments(res.comments);
-      else setError(res.error);
+      if ("ok" in res) {
+        setComments(res.comments);
+        setEvents(res.events);
+      } else setError(res.error);
     });
     return () => {
       alive = false;
     };
-  }, [point.projectId, point.id]);
+  }, [point.projectId, point.id, updatedKey]);
 
   function submit() {
     const text = body.trim();
@@ -240,6 +259,73 @@ export function PointDetailModal({
   }
 
   const meta = POINT_STATUS_META[point.status];
+
+  // Linha do tempo única, em ordem cronológica: comentários e eventos do
+  // histórico (estes somem com "Só comentários").
+  type FeedItem =
+    | { kind: "comment"; at: number; c: PointCommentView }
+    | { kind: "event"; at: number; e: PointEventView };
+  const feed: FeedItem[] = [
+    ...(comments ?? []).map((c) => ({
+      kind: "comment" as const,
+      at: new Date(c.createdAt).getTime(),
+      c,
+    })),
+    ...(onlyComments ? [] : events).map((e) => ({
+      kind: "event" as const,
+      at: new Date(e.createdAt).getTime(),
+      e,
+    })),
+  ].sort((a, b) => a.at - b.at);
+
+  const renderComment = (c: PointCommentView) => (
+    <li key={c.id} className={styles.comment}>
+      <span className={styles.avatar} aria-hidden>
+        {c.authorAvatar ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={c.authorAvatar} alt="" className={styles.avatarImg} />
+        ) : (
+          c.authorName.charAt(0).toUpperCase()
+        )}
+      </span>
+      <div className={styles.commentBody}>
+        <div className={styles.commentHead}>
+          <span className={styles.commentAuthor}>{c.authorName}</span>
+          <time
+            className={styles.commentWhen}
+            dateTime={new Date(c.createdAt).toISOString()}
+            title={formatDateTime(c.createdAt)}
+          >
+            {now === null
+              ? formatDateTime(c.createdAt)
+              : formatRelativeTime(c.createdAt, now)}
+          </time>
+          {canDelete(c) && (
+            <button
+              type="button"
+              className={styles.commentDel}
+              onClick={() => remove(c.id)}
+              disabled={isPending}
+              aria-label="Excluir comentário"
+              title="Excluir comentário"
+            >
+              ×
+            </button>
+          )}
+        </div>
+        <p className={styles.commentText}>
+          <LinkifiedText text={c.body} />
+        </p>
+      </div>
+    </li>
+  );
+
+  const showReopen = editable && !!onReopen && canReopen(point.status);
+  function confirmReopen() {
+    onReopen?.(reopenReason);
+    setReopening(false);
+    setReopenReason("");
+  }
   const showQaCliente = viewerType === "fg" && point.createdByIsExternal;
   const audit = pointAuditLine(point);
   // Ponto legado com página fora da lista atual: mantém a opção dele no select.
@@ -534,68 +620,66 @@ export function PointDetailModal({
           </div>
         )}
 
-        {/* ── Comentários ─────────────────────────────────────── */}
+        {/* ── Atividade: comentários + histórico ─────────────── */}
         <section className={styles.comments}>
-          <h3 className={styles.commentsTitle}>
-            Comentários
-            {comments && comments.length > 0 && (
-              <span className={styles.commentsCount}>{comments.length}</span>
+          <div className={styles.activityHead}>
+            <h3 className={styles.commentsTitle}>
+              Atividade
+              {comments && comments.length > 0 && (
+                <span className={styles.commentsCount} title="Comentários">
+                  {comments.length}
+                </span>
+              )}
+            </h3>
+            {events.length > 0 && (
+              <label className={styles.onlyComments}>
+                <input
+                  type="checkbox"
+                  checked={onlyComments}
+                  onChange={(e) => setOnlyComments(e.target.checked)}
+                />
+                Só comentários
+              </label>
             )}
-          </h3>
+          </div>
 
           {comments === null ? (
             <p className={styles.commentsEmpty}>Carregando…</p>
-          ) : comments.length === 0 ? (
+          ) : feed.length === 0 ? (
             <p className={styles.commentsEmpty}>
               Nenhum comentário ainda. Use para informar ou justificar (ex.: por
               que ficou “Não possível”).
             </p>
           ) : (
             <ul className={styles.commentList}>
-              {comments.map((c) => (
-                <li key={c.id} className={styles.comment}>
-                  <span className={styles.avatar} aria-hidden>
-                    {c.authorAvatar ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={c.authorAvatar} alt="" className={styles.avatarImg} />
-                    ) : (
-                      c.authorName.charAt(0).toUpperCase()
-                    )}
-                  </span>
-                  <div className={styles.commentBody}>
-                    <div className={styles.commentHead}>
-                      <span className={styles.commentAuthor}>{c.authorName}</span>
-                      <time
-                        className={styles.commentWhen}
-                        dateTime={new Date(c.createdAt).toISOString()}
-                        title={formatDateTime(c.createdAt)}
-                      >
-                        {now === null
-                          ? formatDateTime(c.createdAt)
-                          : formatRelativeTime(c.createdAt, now)}
-                      </time>
-                      {canDelete(c) && (
-                        <button
-                          type="button"
-                          className={styles.commentDel}
-                          onClick={() => remove(c.id)}
-                          disabled={isPending}
-                          aria-label="Excluir comentário"
-                          title="Excluir comentário"
-                        >
-                          ×
-                        </button>
+              {feed.map((item) =>
+                item.kind === "event" ? (
+                  <li key={`e-${item.e.id}`} className={styles.event}>
+                    <span className={styles.eventDot} aria-hidden />
+                    <span className={styles.eventText}>
+                      <strong>{item.e.actorName}</strong> {describeEvent(item.e)}
+                      {typeof item.e.data.reason === "string" && (
+                        <span className={styles.eventReason}>
+                          “{item.e.data.reason}”
+                        </span>
                       )}
-                    </div>
-                    <p className={styles.commentText}>
-                      <LinkifiedText text={c.body} />
-                    </p>
-                  </div>
-                </li>
-              ))}
+                    </span>
+                    <time
+                      className={styles.commentWhen}
+                      dateTime={new Date(item.e.createdAt).toISOString()}
+                      title={formatDateTime(item.e.createdAt)}
+                    >
+                      {now === null
+                        ? formatDateTime(item.e.createdAt)
+                        : formatRelativeTime(item.e.createdAt, now)}
+                    </time>
+                  </li>
+                ) : (
+                  renderComment(item.c)
+                )
+              )}
             </ul>
           )}
-
           <div className={styles.commentForm}>
             <textarea
               className={styles.commentInput}
@@ -618,8 +702,45 @@ export function PointDetailModal({
           {error && <p className={styles.commentErr}>{error}</p>}
         </section>
 
+        {reopening && (
+          // Reabrir: motivo opcional (vira comentário e vai no aviso).
+          <div className={styles.reopenBox}>
+            <label className={styles.reopenLabel} htmlFor="reopen-reason">
+              Por que a validação reprovou? <span>(opcional)</span>
+            </label>
+            <textarea
+              id="reopen-reason"
+              className={styles.commentInput}
+              value={reopenReason}
+              onChange={(e) => setReopenReason(e.target.value)}
+              rows={2}
+              maxLength={2000}
+              autoFocus
+              placeholder="Ex.: o banner ainda corta no mobile"
+            />
+            <div className={styles.reopenActions}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setReopening(false)}>
+                Cancelar
+              </Button>
+              <Button type="button" variant="danger" size="sm" onClick={confirmReopen}>
+                Reabrir ponto
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className={styles.footer}>
           <span className={styles.footerLabel}>Status</span>
+          {showReopen && !reopening && (
+            <button
+              type="button"
+              className={styles.reopenBtn}
+              onClick={() => setReopening(true)}
+              title="Validação reprovou: volta para Iniciado e avisa quem corrige"
+            >
+              ↺ Reabrir
+            </button>
+          )}
           {editable ? (
             <StatusDropdown
               value={point.status}

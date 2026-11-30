@@ -26,15 +26,20 @@ import {
   setProjectInfo,
   getProjectProgress,
   getProjectName,
+  getProject,
+  getUserName,
+  listPointEvents,
   type PointCommentView,
 } from "@/lib/db/queries";
 import type { ProjectPoint } from "@/lib/db/schema";
-import { notifyProjectTeam, notifyUser } from "@/lib/slack";
+import { notifyProjectTeam, notifyUser, type SlackMessage } from "@/lib/slack";
 import {
   isProjectRole,
   PROJECT_ROLE_META,
+  reopenRecipient,
   type ProjectRole,
 } from "@/lib/project-roles";
+import { visibleEvents, type PointEventView } from "@/lib/point-events";
 import { parseProjectInfo, type ProjectInfoInput } from "@/lib/project-fields";
 import {
   parseDevice,
@@ -51,12 +56,16 @@ import {
   newPointMessage,
   projectCompletedMessage,
   pointAssignedMessage,
+  pointReopenedMessage,
 } from "@/lib/slack-messages";
 import {
   POINT_STATUSES,
   DONE_STATUSES,
+  CLOSED_STATUSES,
   CATEGORIES,
+  canReopen,
   canSetStatus,
+  isReopening,
   FEITO_REQUIRES_VALIDATION_MESSAGE,
   type PointStatus,
   type Category,
@@ -71,6 +80,11 @@ export interface AddPointState {
 /** Identificador do ator para gravação (e-mail FG ou share.id externo). */
 function actorId(actor: Actor): string {
   return actor.type === "fg" ? actor.email : actor.shareId;
+}
+
+/** Ator no formato do histórico (point_events). */
+function actorRef(actor: Actor): { id: string; isExternal: boolean } {
+  return { id: actorId(actor), isExternal: actor.type === "external" };
 }
 
 /** Nome de exibição do ator para as notificações (e-mail FG ou nome externo). */
@@ -240,45 +254,121 @@ export async function updatePointStatus(
   const point = await getProjectPoint(pointId);
   assertCanMutate(actor, point, projectId);
 
+  return changePointStatus(projectId, actor, point, status, null);
+}
+
+/**
+ * Reabre um ponto entregue ("Aguardando validação" ou "Feito") reprovado na
+ * validação: volta para "Iniciado", soma 1 no contador de reaberturas,
+ * registra no histórico (com o motivo, que também vira comentário) e avisa o
+ * responsável pela correção (ou o Dev). Mesma posse de status.
+ */
+export async function reopenPointAction(
+  projectId: string,
+  pointId: string,
+  reason: string
+): Promise<PointStatusState> {
+  try {
+    const actor = await requireProjectActor(projectId);
+    const point = await getProjectPoint(pointId);
+    assertCanMutate(actor, point, projectId);
+    if (!canReopen(point.status)) {
+      return { error: "Só dá para reabrir um ponto entregue (Aguardando validação ou Feito)." };
+    }
+    const text = reason.trim();
+    if (text.length > 2000) return { error: "Motivo muito longo (máx. 2000)." };
+    return await changePointStatus(projectId, actor, point, "iniciado", text || null);
+  } catch {
+    return { error: "Não foi possível reabrir o ponto." };
+  }
+}
+
+/**
+ * Núcleo de toda mudança de status (dropdown, arraste, "Reabrir"): regra de
+ * fluxo, histórico, reabertura e notificações — num lugar só, para os três
+ * caminhos se comportarem igual.
+ */
+async function changePointStatus(
+  projectId: string,
+  actor: Actor,
+  point: ProjectPoint,
+  status: PointStatus,
+  reopenReason: string | null
+): Promise<PointStatusState> {
   const previousStatus = point.status;
+  if (status === previousStatus) return { ok: true };
   if (!canSetStatus(previousStatus, status)) {
     return { error: FEITO_REQUIRES_VALIDATION_MESSAGE };
   }
-  await updateProjectPoint(pointId, { status }, actorId(actor));
 
-  // Notificação (best-effort) ao Dev e ao Atendimento quando o status VIRA
-  // "aguardando_validacao" (o atendimento precisa validar) ou um status de
-  // conclusão (não notificamos "iniciado"/"pendente").
-  const wasCountable = DONE_STATUSES.includes(previousStatus);
-  const isCountable = DONE_STATUSES.includes(status);
-  const notifies = isCountable || status === "aguardando_validacao";
-  if (status !== previousStatus && notifies) {
-    const origin = appOriginFromHeaders(await headers());
-    const projectName = (await getProjectName(projectId)) ?? "Projeto";
-    const skipEmail = actorEmail(actor);
+  // Entregue → Iniciado/Pendente = reprovado na validação: conta como
+  // reabertura, seja pelo botão, pelo dropdown ou pelo arraste.
+  const reopening = isReopening(previousStatus, status);
+  const reopenCount = point.reopenCount + (reopening ? 1 : 0);
+  await updateProjectPoint(point.id, { status }, actorId(actor), {
+    event: reopening
+      ? {
+          type: "reopened",
+          data: {
+            from: previousStatus,
+            to: status,
+            count: reopenCount,
+            ...(reopenReason ? { reason: reopenReason } : {}),
+          },
+        }
+      : { type: "status", data: { from: previousStatus, to: status } },
+    actor: actorRef(actor),
+    incrementReopen: reopening,
+  });
+  if (reopening && reopenReason) {
+    await addPointComment({
+      pointId: point.id,
+      authorId: actorId(actor),
+      authorIsExternal: actor.type === "external",
+      body: `Reaberto: ${reopenReason}`,
+    });
+  }
 
-    // Este ponto acabou de virar contável e completou o projeto? → conclusão.
-    const { total, done } = await getProjectProgress(projectId);
-    const justCompleted =
-      isCountable && !wasCountable && total > 0 && done === total;
+  // Notificações (best-effort, após a resposta; ninguém é avisado da
+  // própria ação).
+  const origin = appOriginFromHeaders(await headers());
+  const projectName = (await getProjectName(projectId)) ?? "Projeto";
+  const skipEmail = actorEmail(actor);
+  const base = { origin, projectId, projectName, actorName: actorLabel(actor) };
 
-    const message = justCompleted
-      ? projectCompletedMessage({
-          origin,
-          projectId,
-          projectName,
-          actorName: actorLabel(actor),
-        })
-      : pointStatusChangedMessage({
-          origin,
-          projectId,
-          projectName,
-          actorName: actorLabel(actor),
-          pointTitle: point.title,
-          status,
-        });
-
-    after(() => notifyProjectTeam(projectId, message, { skipEmail }));
+  if (reopening) {
+    // Reabertura → quem corrige: o responsável pela correção, senão o Dev.
+    const project = await getProject(projectId);
+    const to = reopenRecipient({
+      assigneeEmail: point.assigneeEmail,
+      devEmail: project?.devEmail ?? null,
+    });
+    const message = pointReopenedMessage({
+      ...base,
+      pointId: point.id,
+      pointTitle: point.title,
+      count: reopenCount,
+      reason: reopenReason,
+    });
+    after(() => notifyUser(to, message, { skipEmail }));
+  } else {
+    // Dev + Atendimento: entrada em "Aguardando validação", conclusão (Feito/
+    // Não possível) e projeto concluído. Fechar o último ponto aberto — mesmo
+    // com "Não se aplica", que sai do total — conclui o projeto.
+    let message: SlackMessage | null = null;
+    const closesPoint =
+      !CLOSED_STATUSES.includes(previousStatus) && CLOSED_STATUSES.includes(status);
+    if (closesPoint) {
+      const { total, done } = await getProjectProgress(projectId);
+      if (total > 0 && done === total) message = projectCompletedMessage(base);
+    }
+    if (!message && (DONE_STATUSES.includes(status) || status === "aguardando_validacao")) {
+      message = pointStatusChangedMessage({ ...base, pointTitle: point.title, status });
+    }
+    if (message) {
+      const m = message;
+      after(() => notifyProjectTeam(projectId, m, { skipEmail }));
+    }
   }
 
   revalidatePath(`/projetos/${projectId}`);
@@ -305,7 +395,15 @@ export async function updatePointDetailsAction(
     const parsed = parsePointDetails(input, point.category);
     if (!parsed.ok) return { error: parsed.error };
 
-    await updateProjectPoint(pointId, parsed.value, actorId(actor));
+    const fields = (["category", "title", "subtitle"] as const).filter(
+      (f) => (parsed.value[f] ?? null) !== (point[f] ?? null)
+    );
+    if (fields.length === 0) return { ok: true }; // nada mudou
+
+    await updateProjectPoint(pointId, parsed.value, actorId(actor), {
+      event: { type: "edited", data: { fields } },
+      actor: actorRef(actor),
+    });
   } catch {
     return { error: "Não foi possível salvar as alterações." };
   }
@@ -328,7 +426,12 @@ export async function setPointInFigma(
   const point = await getProjectPoint(pointId);
   if (!point || point.projectId !== projectId) throw new AccessDeniedError();
 
-  await updateProjectPoint(pointId, { inFigma: inFigma === true }, user.email);
+  const next = inFigma === true;
+  if (point.inFigma === next) return;
+  await updateProjectPoint(pointId, { inFigma: next }, user.email, {
+    event: { type: "figma", data: { to: next } }, // FG-only no histórico
+    actor: { id: user.email, isExternal: false },
+  });
   revalidatePath(`/projetos/${projectId}`);
 }
 
@@ -346,8 +449,15 @@ export async function setPointImage(
   const current = await getProjectPoint(pointId);
   assertCanMutate(actor, current, projectId);
   const oldUrl = current.errorImageUrl ?? null;
+  if (oldUrl === url) return;
 
-  await updateProjectPoint(pointId, { errorImageUrl: url }, actorId(actor));
+  await updateProjectPoint(pointId, { errorImageUrl: url }, actorId(actor), {
+    event: {
+      type: "media",
+      data: { action: url === null ? "removed" : oldUrl ? "replaced" : "added" },
+    },
+    actor: actorRef(actor),
+  });
 
   if (oldUrl && oldUrl !== url) {
     try {
@@ -439,19 +549,29 @@ export async function updatePointFieldsAction(
     assertCanMutate(actor, point, projectId);
 
     const patch: { priority?: Priority | null; device?: Device | null } = {};
+    const changes: Record<string, { from: string | null; to: string | null }> = {};
     if (input.priority !== undefined) {
       const p = parsePriority(input.priority ?? "");
       if (!p.ok) return { error: p.error };
-      patch.priority = p.value;
+      if (p.value !== point.priority) {
+        patch.priority = p.value;
+        changes.priority = { from: point.priority, to: p.value };
+      }
     }
     if (input.device !== undefined) {
       const d = parseDevice(input.device ?? "");
       if (!d.ok) return { error: d.error };
-      patch.device = d.value;
+      if (d.value !== point.device) {
+        patch.device = d.value;
+        changes.device = { from: point.device, to: d.value };
+      }
     }
-    if (Object.keys(patch).length === 0) return { ok: true };
+    if (Object.keys(patch).length === 0) return { ok: true }; // nada mudou
 
-    await updateProjectPoint(pointId, patch, actorId(actor));
+    await updateProjectPoint(pointId, patch, actorId(actor), {
+      event: { type: "triage", data: changes },
+      actor: actorRef(actor),
+    });
   } catch {
     return { error: "Não foi possível salvar." };
   }
@@ -479,7 +599,12 @@ export async function setPointAssigneeAction(
     if (!next.ok) return { error: "Responsável inválido." };
     if (next.value === point.assigneeEmail) return { ok: true };
 
-    await updateProjectPoint(pointId, { assigneeEmail: next.value }, user.email);
+    // Nome gravado no evento (FG-only no histórico).
+    const toName = next.value ? await getUserName(next.value) : null;
+    await updateProjectPoint(pointId, { assigneeEmail: next.value }, user.email, {
+      event: { type: "assignee", data: { to: next.value, toName } },
+      actor: { id: user.email, isExternal: false },
+    });
     if (next.value) {
       assigned = { email: next.value, title: point.title, actor: user.email };
     }
@@ -536,17 +661,30 @@ function assertCanView(
 }
 
 /** Lista os comentários de um ponto (com autor resolvido). */
-export async function getPointCommentsAction(
+export type ActivityState =
+  | { ok: true; comments: PointCommentView[]; events: PointEventView[] }
+  | { error: string };
+
+/**
+ * Linha do tempo do ponto: comentários + histórico. Só para quem pode ver o
+ * ponto (`assertCanView`); para o externo, eventos FG-only (Figma,
+ * responsável) ficam de fora (`visibleEvents`).
+ */
+export async function getPointActivityAction(
   projectId: string,
   pointId: string
-): Promise<CommentsState> {
+): Promise<ActivityState> {
   try {
     const actor = await requireProjectActor(projectId);
     const point = await getProjectPoint(pointId);
     assertCanView(actor, point, projectId);
-    return { ok: true, comments: await listPointComments(pointId) };
+    const [comments, events] = await Promise.all([
+      listPointComments(pointId),
+      listPointEvents(pointId),
+    ]);
+    return { ok: true, comments, events: visibleEvents(events, actor.type) };
   } catch {
-    return { error: "Não foi possível carregar os comentários." };
+    return { error: "Não foi possível carregar o histórico." };
   }
 }
 

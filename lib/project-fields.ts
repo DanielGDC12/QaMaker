@@ -31,6 +31,27 @@ export function platformLabel(value: string | null | undefined): string | null {
   return PLATFORMS.find((p) => p.value === value)?.label ?? value;
 }
 
+/**
+ * Tipo de projeto — com a plataforma, decide quais itens do Checklist FG o
+ * projeto recebe (ver `templateItemApplies` em lib/checklist-template.ts).
+ */
+export const PROJECT_TYPES = [
+  { value: "implantacao", label: "Implantação" },
+  { value: "replicacao_layout", label: "Replicação de layout" },
+  { value: "migracao", label: "Migração" },
+] as const;
+
+export type ProjectType = (typeof PROJECT_TYPES)[number]["value"];
+
+export function isProjectType(value: unknown): value is ProjectType {
+  return PROJECT_TYPES.some((t) => t.value === value);
+}
+
+export function projectTypeLabel(value: string | null | undefined): string | null {
+  if (!value) return null;
+  return PROJECT_TYPES.find((t) => t.value === value)?.label ?? value;
+}
+
 /** Os links do projeto, na ordem em que aparecem no cabeçalho. */
 export const PROJECT_LINK_FIELDS = [
   { key: "storeUrl", label: "Loja" },
@@ -41,12 +62,16 @@ export const PROJECT_LINK_FIELDS = [
 
 export type ProjectLinkKey = (typeof PROJECT_LINK_FIELDS)[number]["key"];
 
-export type ProjectInfo = { platform: Platform | null } & Record<
-  ProjectLinkKey,
-  string | null
->;
+export type ProjectInfo = {
+  platform: Platform | null;
+  projectType: ProjectType | null;
+} & Record<ProjectLinkKey, string | null>;
 
-export type ProjectInfoInput = { platform: string } & Record<ProjectLinkKey, string>;
+export type ProjectInfoInput = {
+  platform: string;
+  /** Opcional para quem ainda não envia o tipo (vazio = não informado). */
+  projectType?: string;
+} & Record<ProjectLinkKey, string>;
 
 /**
  * Valida plataforma + links. Vazio = "não informado" (null). Cada URL passa
@@ -60,6 +85,10 @@ export function parseProjectInfo(
   if (rawPlatform && !isPlatform(rawPlatform)) {
     return { ok: false, error: "Plataforma inválida." };
   }
+  const rawType = (input.projectType ?? "").trim();
+  if (rawType && !isProjectType(rawType)) {
+    return { ok: false, error: "Tipo de projeto inválido." };
+  }
 
   const links = {} as Record<ProjectLinkKey, string | null>;
   for (const { key, label } of PROJECT_LINK_FIELDS) {
@@ -70,6 +99,10 @@ export function parseProjectInfo(
 
   return {
     ok: true,
-    value: { platform: rawPlatform ? (rawPlatform as Platform) : null, ...links },
+    value: {
+      platform: rawPlatform ? (rawPlatform as Platform) : null,
+      projectType: rawType ? (rawType as ProjectType) : null,
+      ...links,
+    },
   };
 }

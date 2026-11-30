@@ -35,9 +35,9 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
 - **Coluna "Checklist FG" do Kanban**: o board **não** é 1:1 com o status. Os
   pontos do checklist padrão são marcados com `project_points.is_default`
   (gravado só pelo `createProject`; ponto criado à mão nasce `false`) e ficam
-  retidos numa coluna própria enquanto não forem auditados — só `feito`/
-  `nao_possivel` (`DONE_STATUSES`) os movem para a coluna do status;
-  `iniciado` e `aguardando_validacao` mudam apenas o pill. Ponto avulso nunca
+  retidos numa coluna própria enquanto não forem resolvidos — só `feito`/
+  `nao_possivel`/`nao_se_aplica` (`CLOSED_STATUSES`) os movem para a coluna
+  do status; `iniciado` e `aguardando_validacao` mudam apenas o pill. Ponto avulso nunca
   entra nessa coluna; soltar um ponto do checklist de volta nela reabre como
   `pendente`. Fonte única: `boardColumnOf`/`statusForDrop` em
   `lib/constants.ts`. O dropdown (`statusMenuOptions`) oferece, na ordem do
@@ -53,6 +53,33 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   Voltar etapas e "Não possível" são livres. `aguardando_validacao` **não**
   conta no progresso (não está em `DONE_STATUSES`). O valor foi adicionado ao
   enum `point_status` pela migração 0010 (só `ADD VALUE`, no fim do enum).
+- **"Não se aplica"** (`nao_se_aplica`, migração 0012): item que não vale
+  para a loja. Três conjuntos em `lib/constants.ts`, não confundir:
+  `DONE_STATUSES` (feito, não possível) = numerador do progresso;
+  `EXCLUDED_STATUSES` (não se aplica) = sai do total; `CLOSED_STATUSES`
+  (os três) = tira o ponto da coluna Checklist FG. `calcProgress` e o SQL de
+  `listProjectsWithProgress`/`getProjectProgress` usam as mesmas constantes.
+  Livre a partir de qualquer status; não manda Slack, exceto se fechar o
+  último ponto aberto (aí vai "projeto concluído"). Não entra em
+  `isOutOfScope`. Última coluna do board, recolhida por padrão.
+- **Reabertura**: entregue (`aguardando_validacao`/`feito`) → `iniciado`/
+  `pendente` é reabertura (`isReopening`) por QUALQUER caminho (botão
+  "Reabrir" com motivo, dropdown ou arraste) — tudo passa por
+  `changePointStatus` em `app/projetos/[id]/actions.ts`: incrementa
+  `reopen_count` no mesmo UPDATE, grava evento `reopened` e avisa
+  `reopenRecipient` (responsável pela correção, senão o Dev). O motivo vira
+  comentário "Reaberto: …".
+- **Histórico** (`point_events`, `lib/point-events.ts`): `updateProjectPoint`
+  aceita `history` e grava alteração + evento no mesmo `db.batch`. Toda
+  action que muda um ponto registra (status, reopened, edited, media, figma,
+  triage, assignee) e pula no-ops. `getPointActivityAction` devolve
+  comentários + eventos; para o externo, `visibleEvents` remove os tipos
+  FG-only (figma, assignee) — nunca exponha esses eventos por outro caminho.
+- **Checklist por plataforma/tipo**: `checklist_template_items.platforms` e
+  `project_types` (listas; vazia = vale para todos) e `projects.project_type`
+  (`PROJECT_TYPES`). `createProject` copia só `templateItemApplies` —
+  projeto sem plataforma/tipo informado não filtra aquela dimensão. O modal
+  "Novo projeto" mostra a prévia de quantos itens serão copiados.
 - **Responsáveis: Dev + Atendimento** (`lib/project-roles.ts`). `projects`
   tem `devEmail` — mapeado na coluna legada `responsible_email` (o antigo
   "Responsável" único virou o Dev; sem rename de propósito) — e
@@ -62,13 +89,14 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   mesma pessoa e sem avisar quem fez a ação (`notificationRecipients`) — em:
   ponto novo, entrada em Aguardando validação, Feito/Não possível e projeto
   concluído.
-- **Layout do Kanban** (`PointsBoard.module.css` + `board-layout.ts`): a
-  página do projeto é **fluida** (100% da largura, sem o teto de 1400px) e o
-  grid de 6 colunas divide a largura toda, com mínimo legível por coluna
-  (14rem; vazia compacta). Se não couber, a página rola na horizontal — o
-  card nunca é espremido. As colunas crescem com a página (sem scroll
-  interno) e o cabeçalho é `sticky` — por isso o `.board` não pode ter
-  `overflow` (viraria o contêiner de rolagem e o sticky pararia).
+- **Layout do Kanban** (`PointsBoard.module.css` + `board-layout.ts`),
+  modelo Runrun: página do projeto **fluida** (100% da largura) e board com
+  **altura fixa** (`calc(100dvh - 1.5rem)`, mínimo 28rem) e `overflow-x`
+  próprio — a barra horizontal fica no rodapé do board, sempre visível. Cada
+  coluna rola os próprios cards (`.columnBody` com `overflow-y`) e o
+  cabeçalho fica no topo dela. Mínimo legível por coluna (14rem; vazia
+  compacta; "Não se aplica" recolhida com 9rem) — se não couber, o board
+  rola, o card nunca é espremido.
 - **Campos do projeto** (`lib/project-fields.ts`, migração 0011, FG-only):
   plataforma (texto validado em `PLATFORMS`, não enum — incluir nova não
   precisa de migração), `store_url`, `runrun_url`, além de Figma/Admin.

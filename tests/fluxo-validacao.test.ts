@@ -37,7 +37,7 @@ describe("Aguardando validação não conta como auditado", () => {
       { status: "feito" },
       { status: "aguardando_validacao" },
     ]);
-    expect(p).toEqual({ total: 2, done: 1, pct: 50 });
+    expect(p).toEqual({ total: 2, done: 1, pct: 50, excluded: 0 });
     expect(deriveProjectStatus(calcProgress([{ status: "aguardando_validacao" }]).pct)).toBe(
       "a_iniciar"
     );

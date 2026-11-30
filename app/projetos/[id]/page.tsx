@@ -108,6 +108,7 @@ export default async function ProjetoDetalhePage({
               projectId={project.id}
               info={{
                 platform: project.platform,
+                projectType: project.projectType,
                 storeUrl: project.storeUrl,
                 runrunUrl: project.runrunUrl,
                 figmaUrl: project.figmaUrl,

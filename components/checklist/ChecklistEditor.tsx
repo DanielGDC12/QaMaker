@@ -5,6 +5,12 @@ import { Button } from "@/components/ui";
 import { Toast } from "@/components/ui/Toast";
 import { CATEGORIES } from "@/lib/constants";
 import {
+  PLATFORMS,
+  PROJECT_TYPES,
+  platformLabel,
+  projectTypeLabel,
+} from "@/lib/project-fields";
+import {
   findSwapNeighbor,
   CHECKLIST_TITLE_MAX,
   CHECKLIST_SUBTITLE_MAX,
@@ -24,6 +30,73 @@ export interface ChecklistItemView {
   title: string;
   subtitle: string | null;
   displayOrder: number;
+  /** Plataformas/tipos em que o item vale (vazio = todos). */
+  platforms: string[];
+  projectTypes: string[];
+}
+
+interface Scope {
+  platforms: string[];
+  projectTypes: string[];
+}
+
+/** Resumo do escopo do item ("VTEX IO · Implantação"); null = vale para todos. */
+function scopeLabel(item: Scope): string | null {
+  const parts = [
+    ...item.platforms.map((p) => platformLabel(p) ?? p),
+    ...item.projectTypes.map((t) => projectTypeLabel(t) ?? t),
+  ];
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/**
+ * Seleção de plataformas e tipos de projeto do item (botões liga/desliga).
+ * Nada marcado = o item vale para todos os projetos.
+ */
+function ScopeToggles({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: Scope;
+  onChange: (next: Scope) => void;
+  disabled?: boolean;
+}) {
+  const toggle = (key: keyof Scope, v: string) =>
+    onChange({
+      ...value,
+      [key]: value[key].includes(v)
+        ? value[key].filter((x) => x !== v)
+        : [...value[key], v],
+    });
+  const groups = [
+    { key: "platforms" as const, label: "Plataformas", options: PLATFORMS },
+    { key: "projectTypes" as const, label: "Tipos de projeto", options: PROJECT_TYPES },
+  ];
+  return (
+    <div className={styles.scope}>
+      {groups.map((g) => (
+        <div key={g.key} className={styles.scopeGroup} role="group" aria-label={g.label}>
+          <span className={styles.scopeLabel}>
+            {g.label}
+            {value[g.key].length === 0 && <em className={styles.scopeAll}> · todos</em>}
+          </span>
+          {g.options.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              className={styles.scopeChip}
+              aria-pressed={value[g.key].includes(o.value)}
+              onClick={() => toggle(g.key, o.value)}
+              disabled={disabled}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 type Direction = "up" | "down";
@@ -48,9 +121,12 @@ function reduce(state: ChecklistItemView[], action: Action) {
   );
 }
 
-function toFormData(fields: Record<string, string>) {
+function toFormData(fields: Record<string, string | string[]>) {
   const fd = new FormData();
-  for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+  for (const [k, v] of Object.entries(fields)) {
+    if (Array.isArray(v)) v.forEach((x) => fd.append(k, x));
+    else fd.set(k, v);
+  }
   return fd;
 }
 
@@ -156,6 +232,11 @@ export function ChecklistEditor({ items: initialItems }: { items: ChecklistItemV
                         {item.subtitle && (
                           <p className={styles.itemSub}>{item.subtitle}</p>
                         )}
+                        {scopeLabel(item) && (
+                          <p className={styles.itemScope} title="Só entra em projetos destas plataformas/tipos">
+                            Só para: {scopeLabel(item)}
+                          </p>
+                        )}
                       </div>
 
                       {confirmingId === item.id ? (
@@ -227,6 +308,8 @@ function AddItemForm() {
   const [category, setCategory] = useState<string>(CATEGORIES[0]);
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
+  // Mantido entre cadastros em sequência (como a página).
+  const [scope, setScope] = useState<Scope>({ platforms: [], projectTypes: [] });
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -236,7 +319,7 @@ function AddItemForm() {
     setError(null);
     startTransition(async () => {
       const res = await addChecklistItemAction(
-        toFormData({ category, title, subtitle })
+        toFormData({ category, title, subtitle, ...scope })
       );
       if (res.error) {
         setError(res.error);
@@ -300,6 +383,7 @@ function AddItemForm() {
           {pending ? "Adicionando…" : "Adicionar item"}
         </Button>
       </div>
+      <ScopeToggles value={scope} onChange={setScope} disabled={pending} />
       {error && <p className={styles.err}>{error}</p>}
     </form>
   );
@@ -316,6 +400,10 @@ function EditItemRow({
   const [category, setCategory] = useState(item.category);
   const [title, setTitle] = useState(item.title);
   const [subtitle, setSubtitle] = useState(item.subtitle ?? "");
+  const [scope, setScope] = useState<Scope>({
+    platforms: item.platforms,
+    projectTypes: item.projectTypes,
+  });
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -326,7 +414,7 @@ function EditItemRow({
     startTransition(async () => {
       const res = await updateChecklistItemAction(
         item.id,
-        toFormData({ category, title, subtitle })
+        toFormData({ category, title, subtitle, ...scope })
       );
       if (res.error) setError(res.error);
       else onDone();
@@ -377,6 +465,7 @@ function EditItemRow({
           disabled={pending}
           aria-label="Descrição"
         />
+        <ScopeToggles value={scope} onChange={setScope} disabled={pending} />
         {error && <p className={styles.err}>{error}</p>}
         <div className={styles.editActions}>
           <Button type="button" variant="ghost" size="sm" onClick={onDone} disabled={pending}>

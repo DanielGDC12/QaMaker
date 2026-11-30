@@ -135,6 +135,7 @@
   --status-iniciado: #f91669;
   --status-aguardando: #b86e00; /* âmbar escuro: contraste AA como texto */
   --status-nao-possivel: #6d6a6b;
+  --status-nao-se-aplica: #9a9494; /* cinza claro: item fora do escopo da loja */
 
   /* Neutros — leve viés quente (vinho) em vez de cinza puro */
   --bg: #f7f4f4;

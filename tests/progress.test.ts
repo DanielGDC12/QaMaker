@@ -9,7 +9,7 @@ const mk = (...statuses: PointStatus[]) => statuses.map((status) => ({ status })
 
 describe("calcProgress", () => {
   it("retorna 0 para lista vazia", () => {
-    expect(calcProgress([])).toEqual({ total: 0, done: 0, pct: 0 });
+    expect(calcProgress([])).toEqual({ total: 0, done: 0, pct: 0, excluded: 0 });
   });
 
   it("conta feito e nao_possivel como auditados; iniciado e pendente não", () => {

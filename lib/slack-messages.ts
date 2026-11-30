@@ -52,6 +52,43 @@ interface Base {
 }
 
 /**
+ * Ponto reprovado na validação e reaberto (volta para Iniciado). Vai para
+ * quem corrige (responsável pela correção, senão o Dev); link direto ao ponto.
+ */
+export function pointReopenedMessage(
+  p: Base & {
+    pointId: string;
+    pointTitle: string;
+    count: number;
+    reason: string | null;
+  }
+): SlackMessage {
+  const pointUrl = p.origin
+    ? `${projectUrl(p.origin, p.projectId)}?ponto=${encodeURIComponent(p.pointId)}`
+    : "";
+  const vezes = p.count > 1 ? ` (${p.count}ª vez)` : "";
+  return {
+    text: `“${p.pointTitle}” foi reaberto${vezes} em ${p.projectName}`,
+    blocks: [
+      section(
+        `*${p.projectName}* — ponto reaberto${vezes}\n` +
+          `“${p.pointTitle}” voltou para *Iniciado*\n` +
+          (p.reason ? `> ${p.reason.replace(/\n/g, "\n> ")}\n` : "") +
+          `_por ${p.actorName}_`
+      ),
+      ...(pointUrl
+        ? [
+            {
+              type: "context",
+              elements: [{ type: "mrkdwn", text: `<${pointUrl}|Abrir ponto →>` }],
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+/**
  * Você foi definido como responsável pela correção de um ponto. O link abre
  * o projeto já com o modal do ponto (?ponto=<id>).
  */

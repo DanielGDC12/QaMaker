@@ -24,6 +24,18 @@ export function isProjectRole(value: unknown): value is ProjectRole {
 }
 
 /**
+ * Quem recebe o aviso de reabertura (ponto reprovado na validação): quem vai
+ * corrigir — o responsável pela correção do ponto, ou o Dev do projeto se o
+ * ponto não tiver responsável. null = ninguém para avisar.
+ */
+export function reopenRecipient(p: {
+  assigneeEmail: string | null;
+  devEmail: string | null;
+}): string | null {
+  return p.assigneeEmail ?? p.devEmail ?? null;
+}
+
+/**
  * Quem recebe um aviso do projeto: Dev e Atendimento, sem repetir (a mesma
  * pessoa nos dois papéis recebe uma DM só) e sem quem fez a ação.
  */

@@ -68,6 +68,10 @@
   color: var(--fg-cinza);
   white-space: nowrap;
 }
+.countExcluded {
+  font-weight: 500;
+  color: var(--fg-placeholder);
+}
 .barTrack {
   width: 9rem;
 }
@@ -222,50 +226,91 @@
   background: var(--fg-vermelho);
 }
 
-/* ── Kanban board ─────────────────────────────────────────────
-   Grid de 6 colunas numa página fluida (larguras em board-layout.ts,
-   aplicadas inline): as colunas dividem a largura toda, mas nunca ficam
-   abaixo do mínimo legível — se não couber, o grid transborda e a PÁGINA
-   rola na horizontal (a barra fica no rodapé da janela).
-   As colunas CRESCEM COM A PÁGINA (sem rolagem interna): um único scroll e
-   o cabeçalho de cada coluna fica fixo no topo enquanto ela está na tela.
-   `stretch` deixa todas com a altura da maior → dá para soltar um card em
-   qualquer altura. Sem overflow no board: ele viraria o contêiner de
-   rolagem e o cabeçalho fixo (sticky) pararia de acompanhar a página. */
+/* ── Kanban board (modelo Runrun) ─────────────────────────────
+   Altura FIXA, quase a tela toda: o board rola na horizontal com a barra no
+   rodapé (sempre visível, pois o board cabe na janela) e cada coluna rola os
+   próprios cards na vertical — o cabeçalho da coluna fica naturalmente fixo
+   no topo dela. Larguras em board-layout.ts (aplicadas inline): mínimo
+   legível por coluna; se não couber, o board rola, nunca espreme os cards.
+   Shift+roda e o gesto lateral do trackpad também rolam na horizontal. */
 .board {
   display: grid;
-  align-items: stretch;
+  grid-template-rows: 100%; /* colunas ocupam a altura toda do board */
   gap: 0.875rem;
-  padding-bottom: 1rem;
+  height: calc(100dvh - 1.5rem);
+  min-height: 28rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 0.5rem;
+  /* gesto lateral no fim da rolagem não vira "voltar página" */
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fg-gray-300) transparent;
 }
+
+/* Coluna: cabeçalho fixo + corpo com rolagem própria. Cor/borda por estado
+   via variáveis (checklist, arraste por cima, recolhida). */
 .column {
-  /* cor de fundo por estado — reaproveitada (opaca) no cabeçalho fixo */
   --col-bg: var(--surface-muted);
+  --col-line: var(--border-subtle);
+  --col-line-w: 1px;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--col-bg);
+  padding: 0.375rem 0.375rem 0.5rem 0.75rem;
   border-radius: var(--radius-lg);
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
-  padding: 0.375rem 0.75rem 0.75rem;
+  background: var(--col-bg);
+  box-shadow: inset 0 0 0 var(--col-line-w) var(--col-line);
   transition: box-shadow 0.15s ease, background 0.15s ease;
+}
+.columnTop {
+  flex-shrink: 0;
+  padding: 0.5rem 0.375rem 0 0;
 }
 .columnOver {
   --col-bg: var(--pink-weak);
-  box-shadow: inset 0 0 0 2px var(--fg-rosa);
+  --col-line: var(--fg-rosa);
+  --col-line-w: 2px;
 }
-/* Cabeçalho (título + contagem; progresso no checklist) fixo ao rolar. As
-   cores das colunas são translúcidas, então o fundo empilha a cor da
-   coluna sobre a cor da página para ficar opaco. */
-.columnTop {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  padding-top: 0.5rem;
-  background: linear-gradient(var(--col-bg), var(--col-bg)), var(--bg);
+/* "Não se aplica" recolhida: estreita, só contagem e botão "Mostrar". */
+.columnCollapsed {
+  --col-bg: var(--grey-weak);
 }
+.collapseBtn {
+  width: 100%;
+  height: 2rem;
+  border: 1.5px dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: 0.75rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-cinza);
+}
+.collapseBtn:hover:not(:disabled) {
+  border-color: var(--fg-gray-400);
+  color: var(--fg-bordo-ink);
+}
+.collapseBtn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.collapseLink {
+  margin-left: auto;
+  padding: 0 0.25rem;
+  border: none;
+  background: none;
+  font-size: 0.6875rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-cinza);
+}
+.collapseLink:hover {
+  color: var(--fg-vermelho);
+  text-decoration: underline;
+}
+
 /* Durante o arraste: coluna que recusa este card (checklist só sai para
-   "Feito"/"Não possível"; ponto avulso nunca entra no checklist). */
+   "Feito"/"Não possível"/"Não se aplica"; avulso nunca entra no checklist). */
 .columnBlocked {
   opacity: 0.45;
 }
@@ -273,10 +318,12 @@
 /* ── Coluna do checklist padrão da FG (em destaque) ───────── */
 .columnChecklist {
   --col-bg: var(--bordo-weak);
-  box-shadow: inset 0 0 0 2px var(--fg-vermelho);
+  --col-line: var(--fg-vermelho);
+  --col-line-w: 2px;
 }
 .columnChecklist.columnOver {
   --col-bg: var(--pink-weak);
+  --col-line: var(--fg-rosa);
 }
 .columnChecklist .columnLabel {
   color: var(--fg-vermelho);
@@ -341,15 +388,22 @@
   font-variant-numeric: tabular-nums;
 }
 .columnBody {
-  /* ocupa a altura toda da coluna (esticada pelo grid) → alvo de soltura */
+  /* ocupa o resto da altura da coluna e rola os próprios cards */
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
-  min-height: 4rem;
-  /* respiro p/ a sombra do card não colar na borda da coluna */
-  padding: 0.125rem;
+  overflow-y: auto;
+  /* respiro p/ a sombra do card e a barra não colarem */
+  padding: 0.125rem 0.375rem 0.25rem 0.125rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fg-gray-300) transparent;
+}
+/* cards não encolhem dentro da coluna com rolagem */
+.columnBody > * {
+  flex-shrink: 0;
 }
 .columnEmpty {
   display: flex;

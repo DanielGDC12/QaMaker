@@ -11,8 +11,11 @@ const initialState: CreateProjectState = {};
 /** Botão + modal de criação. `users`: pessoas FG para Dev/Atendimento. */
 export function NewProjectButton({
   users,
+  templateScopes,
 }: {
   users: { email: string; name: string }[];
+  /** Escopo (plataformas/tipos) de cada item do Checklist FG — prévia da cópia. */
+  templateScopes: { platforms: string[]; projectTypes: string[] }[];
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -68,7 +71,11 @@ export function NewProjectButton({
             autoComplete="off"
           />
 
-          <ProjectInfoFields idPrefix="new-project" users={users} />
+          <ProjectInfoFields
+            idPrefix="new-project"
+            users={users}
+            templateScopes={templateScopes}
+          />
           {state.error && <p className={styles.err}>{state.error}</p>}
 
           <div className={styles.actions}>

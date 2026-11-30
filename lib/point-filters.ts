@@ -4,7 +4,7 @@
  * Combinam entre si (E) e vivem na URL. Responsável e "Fora do Figma" são
  * FG-only: para o ator externo são sempre ignorados, mesmo vindos na URL.
  */
-import { POINT_STATUSES, type PointStatus } from "@/lib/constants";
+import { EXCLUDED_STATUSES, POINT_STATUSES, type PointStatus } from "@/lib/constants";
 import { isDevice, isPriority, type Device, type Priority } from "@/lib/point-fields";
 
 /** Sentinela "sem valor" nos filtros de responsável e prioridade. */
@@ -90,11 +90,16 @@ export function pointFiltersToParams(
 
 /**
  * "Fora do escopo" = pedido novo, fora do layout aprovado: ponto avulso
- * (não é do checklist padrão) e não previsto no Figma inicial. Mesma regra
- * no contador do topo e no filtro "Fora do Figma" — base para orçar horas.
+ * (não é do checklist padrão), não previsto no Figma inicial e que se aplica
+ * à loja ("Não se aplica" não vai ser feito, logo não entra no orçamento).
+ * Mesma regra no contador do topo e no filtro "Fora do Figma".
  */
-export function isOutOfScope(p: { isDefault: boolean; inFigma: boolean }): boolean {
-  return !p.isDefault && !p.inFigma;
+export function isOutOfScope(p: {
+  isDefault: boolean;
+  inFigma: boolean;
+  status: PointStatus;
+}): boolean {
+  return !p.isDefault && !p.inFigma && !EXCLUDED_STATUSES.includes(p.status);
 }
 
 export interface FilterablePoint {

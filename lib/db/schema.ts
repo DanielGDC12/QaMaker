@@ -7,8 +7,9 @@ import {
   boolean,
   timestamp,
   index,
+  jsonb,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import { POINT_STATUSES } from "@/lib/constants";
 
 /** Enum de status do ponto — alinhado a lib/constants.ts (fonte única). */
@@ -58,6 +59,10 @@ export const projects = pgTable(
     platform: text("platform"),
     storeUrl: text("store_url"),
     runrunUrl: text("runrun_url"),
+    // Tipo de projeto (PROJECT_TYPES: implantação, replicação de layout,
+    // migração). Com a plataforma, filtra os itens do Checklist FG copiados
+    // na criação. Opcional.
+    projectType: text("project_type"),
   },
   (t) => [index("idx_projects_created_by").on(t.createdBy)]
 );
@@ -141,6 +146,9 @@ export const projectPoints = pgTable(
     assigneeEmail: text("assignee_email").references(() => users.email),
     priority: text("priority"),
     device: text("device"),
+    // Quantas vezes o ponto foi reaberto (entregue → reprovado; ver
+    // `isReopening`). Marca "Reaberto" e contador no card.
+    reopenCount: integer("reopen_count").default(0).notNull(),
   },
   (t) => [
     index("idx_project_points_project").on(t.projectId),
@@ -187,7 +195,40 @@ export const checklistTemplateItems = pgTable("checklist_template_items", {
     .notNull(),
   // E-mail FG de quem editou por último (somente exibição).
   updatedBy: text("updated_by"),
+  // Para quais plataformas (PLATFORMS) e tipos de projeto (PROJECT_TYPES) o
+  // item vale. Lista vazia = vale para todos (padrão dos itens existentes).
+  // Filtro na criação do projeto: `templateItemApplies`.
+  platforms: text("platforms").array().notNull().default(sql`'{}'::text[]`),
+  projectTypes: text("project_types")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
 });
+
+/* ── Histórico do ponto (linha do tempo no detalhe) ───────────
+   Um evento por alteração relevante (status, edição, mídia, Figma, triagem,
+   responsável, reabertura), gravado no mesmo `db.batch` da alteração.
+   Ator polimórfico como nos comentários (e-mail FG ou project_shares.id).
+   Tipos FG-only (Figma, responsável) nunca chegam ao externo — ver
+   lib/point-events.ts. Cascade: some junto com o ponto. */
+export const pointEvents = pgTable(
+  "point_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    pointId: uuid("point_id")
+      .notNull()
+      .references(() => projectPoints.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    // Detalhes do evento (ex.: { from: "iniciado", to: "feito" }).
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    actorId: text("actor_id").notNull(),
+    actorIsExternal: boolean("actor_is_external").default(false).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [index("idx_point_events_point").on(t.pointId, t.createdAt)]
+);
 
 /* ── Tokens de API (autenticação da extensão de navegador) ─── */
 export const apiTokens = pgTable(
