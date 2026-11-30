@@ -7,8 +7,14 @@ import { validateImageFile } from "@/lib/image";
 import { extensionMediaPrefix, validateMedia } from "@/lib/media";
 import { CATEGORIES, type Category } from "@/lib/constants";
 import { getProject, createExtensionCard } from "@/lib/db/queries";
-import { notifyProjectTeam } from "@/lib/slack";
-import { appOriginFromHeaders, newPointMessage } from "@/lib/slack-messages";
+import { notifyProjectTeam, notifyUser } from "@/lib/slack";
+import {
+  appOriginFromHeaders,
+  newPointMessage,
+  pointAssignedMessage,
+} from "@/lib/slack-messages";
+import { lenientPointFields } from "@/lib/point-fields";
+import { parseAssignableUser } from "@/lib/assignable-user";
 
 export const runtime = "nodejs";
 
@@ -93,6 +99,16 @@ export async function POST(request: Request) {
       errorImageUrl = meta.url;
     }
 
+    // Triagem opcional (priority, device, assigneeEmail). A extensão atual não
+    // envia nada disso: ausente OU inválido vira null — nunca erro, como a
+    // categoria inválida que cai no padrão.
+    const { priority, device } = lenientPointFields({
+      priority: form.get("priority"),
+      device: form.get("device"),
+    });
+    const assignee = await parseAssignableUser(form.get("assigneeEmail"));
+    const assigneeEmail = assignee.ok ? assignee.value : null;
+
     const card = await createExtensionCard(
       projectId,
       {
@@ -100,12 +116,16 @@ export async function POST(request: Request) {
         title,
         description: description || null,
         errorImageUrl,
+        priority,
+        device,
+        assigneeEmail,
       },
       caller.email
     );
 
-    // Notifica Dev e Atendimento (best-effort, após a resposta). O autor via
-    // extensão é sempre FG → skipEmail evita DM sobre a própria adição.
+    // Notifica Dev e Atendimento (best-effort, após a resposta) e o
+    // responsável pela correção, se veio. O autor via extensão é sempre FG
+    // → skipEmail evita DM sobre a própria ação.
     const origin = appOriginFromHeaders(request.headers);
     after(() =>
       notifyProjectTeam(
@@ -121,6 +141,22 @@ export async function POST(request: Request) {
         { skipEmail: caller.email }
       )
     );
+    if (assigneeEmail) {
+      after(() =>
+        notifyUser(
+          assigneeEmail,
+          pointAssignedMessage({
+            origin,
+            projectId,
+            projectName: project.name,
+            actorName: caller.email,
+            pointId: card.id,
+            pointTitle: card.title,
+          }),
+          { skipEmail: caller.email }
+        )
+      );
+    }
 
     return corsJson(
       {

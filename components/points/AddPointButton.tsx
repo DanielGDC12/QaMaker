@@ -10,15 +10,23 @@ import {
 } from "@/lib/image";
 import { addPoint } from "@/app/projetos/[id]/actions";
 import { uploadImageFile } from "./upload-image";
+import { TriageSelect } from "./TriageSelect";
+import { DEVICES, PRIORITIES } from "@/lib/point-fields";
 import styles from "./AddPointButton.module.css";
 
 export function AddPointButton({
   projectId,
   showFigma,
+  users = [],
 }: {
   projectId: string;
-  /** Exibe o checkbox "Previsto no Figma" (só FG — o externo não o vê). */
+  /**
+   * FG: exibe "Previsto no Figma" e o responsável pela correção (o externo
+   * não vê nenhum dos dois; prioridade e dispositivo aparecem para todos).
+   */
   showFigma: boolean;
+  /** Pessoas FG para o responsável pela correção (vazio para o externo). */
+  users?: { email: string; name: string }[];
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -196,6 +204,33 @@ export function AddPointButton({
             autoComplete="off"
             style={{resize:"none",height:"80px",boxSizing:"border-box"}}
           />
+
+          {/* Triagem opcional. Responsável pela correção: só FG. */}
+          <div className={styles.triage}>
+            <TriageSelect
+              id="point-priority"
+              name="priority"
+              label="Prioridade"
+              emptyLabel="Sem prioridade"
+              options={PRIORITIES}
+            />
+            <TriageSelect
+              id="point-device"
+              name="device"
+              label="Dispositivo"
+              emptyLabel="Não informado"
+              options={DEVICES}
+            />
+            {showFigma && (
+              <TriageSelect
+                id="point-assignee"
+                name="assigneeEmail"
+                label="Responsável"
+                emptyLabel="Ninguém"
+                options={users.map((u) => ({ value: u.email, label: u.name }))}
+              />
+            )}
+          </div>
 
           {showFigma && (
             <label className={styles.check}>

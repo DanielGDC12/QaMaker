@@ -1,10 +1,16 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { listProjectsWithProgress } from "@/lib/db/queries";
+import { listProjectsWithProgress, listUsers } from "@/lib/db/queries";
 import { getFGUser } from "@/lib/auth-guard";
 import { ProjectRow } from "@/components/projects/ProjectRow";
 import { NewProjectButton } from "@/components/projects/NewProjectButton";
+import { ProjectFilters } from "@/components/projects/ProjectFilters";
 import { deriveProjectStatus, PROJECT_STATUS_META, type ProjectStatus } from "@/lib/constants";
+import {
+  matchesProjectFilters,
+  parseProjectFilters,
+  projectListHref,
+} from "@/lib/project-filters";
 import styles from "./projetos.module.css";
 
 export const metadata = { title: "Projetos · QA Maker" };
@@ -22,20 +28,30 @@ const TABS: { key: ProjectStatus | "todos"; label: string }[] = [
 export default async function ProjetosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   // Lista é FG-only (o proxy já bloqueia, isto é a 2ª camada). O ator externo
   // nunca chega aqui — só tem acesso ao detalhe do próprio projeto.
   const user = await getFGUser();
   if (!user) redirect("/login");
 
-  const { status } = await searchParams;
+  const query = await searchParams;
+  const status = typeof query.status === "string" ? query.status : undefined;
   const activeTab = TABS.some((t) => t.key === status) ? (status as ProjectStatus | "todos") : "todos";
+  // Busca por nome + pessoa (Dev ou Atendimento) + plataforma, combináveis
+  // com as abas de status. Tudo na URL.
+  const filters = parseProjectFilters(query);
 
-  const allProjects = await listProjectsWithProgress();
+  const [allProjects, users] = await Promise.all([
+    listProjectsWithProgress(),
+    listUsers(),
+  ]);
   const withStatus = allProjects.map((p) => ({ ...p, status: deriveProjectStatus(p.pct) }));
+  // Os contadores das abas respeitam a busca e os filtros.
+  const filtered = withStatus.filter((p) => matchesProjectFilters(p, filters));
   const projects =
-    activeTab === "todos" ? withStatus : withStatus.filter((p) => p.status === activeTab);
+    activeTab === "todos" ? filtered : filtered.filter((p) => p.status === activeTab);
+  const hrefState = { ...filters, status: activeTab };
 
   return (
     <main className={styles.main}>
@@ -45,7 +61,7 @@ export default async function ProjetosPage({
           <h1 className={styles.title}>Projetos</h1>
         </div>
         <div className={styles.headActions}>
-          <NewProjectButton />
+          <NewProjectButton users={users} />
         </div>
       </div>
 
@@ -70,21 +86,23 @@ export default async function ProjetosPage({
             Crie o primeiro projeto para começar uma auditoria. Depois é só
             adicionar os pontos de QA de cada página.
           </p>
-          <NewProjectButton />
+          <NewProjectButton users={users} />
         </div>
       ) : (
         <>
+          <ProjectFilters filters={filters} status={activeTab} users={users} />
+
           <div className={styles.tabs} role="tablist">
             {TABS.map((tab) => {
               const count =
                 tab.key === "todos"
-                  ? withStatus.length
-                  : withStatus.filter((p) => p.status === tab.key).length;
+                  ? filtered.length
+                  : filtered.filter((p) => p.status === tab.key).length;
               const isActive = tab.key === activeTab;
               return (
                 <Link
                   key={tab.key}
-                  href={tab.key === "todos" ? "/projetos" : `/projetos?status=${tab.key}`}
+                  href={projectListHref(hrefState, { status: tab.key })}
                   role="tab"
                   aria-selected={isActive}
                   className={isActive ? `${styles.tab} ${styles.tabActive}` : styles.tab}
@@ -98,7 +116,7 @@ export default async function ProjetosPage({
 
           {projects.length === 0 ? (
             <div className={styles.emptyFiltered}>
-              Nenhum projeto com esse status.
+              Nenhum projeto com esses filtros.
             </div>
           ) : (
             <ul className={styles.list}>

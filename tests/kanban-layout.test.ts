@@ -27,13 +27,17 @@ describe("boardGridTemplate (5 colunas em 1440px)", () => {
     expect(boardGridTemplate([0, 1, 0, 2, 61, 1]).split(") ")).toHaveLength(6);
   });
 
-  it("as 6 colunas com cards + espaços cabem na área útil de 1440px", () => {
-    // Área útil do board em 1440px: container 1400px − 2×2rem de padding.
-    const available = 1400 - 2 * 2 * REM;
-    const columns = BOARD_COLUMN_ORDER.length;
-    expect(columns).toBe(6);
-    const gaps = (columns - 1) * 0.875 * REM;
-    expect(columns * remOf(COLUMN_MIN) + gaps).toBeLessThanOrEqual(available);
+  it("coluna com cards nunca fica abaixo do mínimo legível (página fluida)", () => {
+    // Legibilidade antes de caber: abaixo disso a página rola na horizontal.
+    expect(remOf(COLUMN_MIN)).toBeGreaterThanOrEqual(224);
+    expect(remOf(EMPTY_COLUMN_MIN)).toBeLessThan(remOf(COLUMN_MIN));
+    expect(BOARD_COLUMN_ORDER).toHaveLength(6);
+  });
+
+  it("em 1920px as 6 colunas com cards cabem sem rolar", () => {
+    const available = 1920 - 15 /* barra de rolagem */ - 2 * 2 * REM;
+    const gaps = 5 * 0.875 * REM;
+    expect(6 * remOf(COLUMN_MIN) + gaps).toBeLessThanOrEqual(available);
   });
 });
 

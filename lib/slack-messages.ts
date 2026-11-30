@@ -52,6 +52,36 @@ interface Base {
 }
 
 /**
+ * Você foi definido como responsável pela correção de um ponto. O link abre
+ * o projeto já com o modal do ponto (?ponto=<id>).
+ */
+export function pointAssignedMessage(
+  p: Base & { pointId: string; pointTitle: string }
+): SlackMessage {
+  const pointUrl = p.origin
+    ? `${projectUrl(p.origin, p.projectId)}?ponto=${encodeURIComponent(p.pointId)}`
+    : "";
+  return {
+    text: `Você é o responsável pela correção de “${p.pointTitle}” em ${p.projectName}`,
+    blocks: [
+      section(
+        `*${p.projectName}* — novo ponto para você corrigir\n` +
+          `“${p.pointTitle}”\n` +
+          `_atribuído por ${p.actorName}_`
+      ),
+      ...(pointUrl
+        ? [
+            {
+              type: "context",
+              elements: [{ type: "mrkdwn", text: `<${pointUrl}|Abrir ponto →>` }],
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+/**
  * Status de um ponto mudou para "aguardando_validacao" (o atendimento precisa
  * validar e mover para Feito) ou para um status de conclusão.
  */

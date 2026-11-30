@@ -21,6 +21,39 @@
   gap: 0.75rem;
   flex-shrink: 0;
 }
+
+/* "X pedidos fora do layout aprovado" (FG) — clicável: aplica o filtro. */
+.scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.625rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  background: var(--surface-card);
+  color: var(--fg-cinza);
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.scope:hover {
+  border-color: var(--status-aguardando);
+  color: var(--status-aguardando);
+}
+.scope[aria-pressed="true"] {
+  border-color: var(--status-aguardando);
+  background: var(--amber-weak);
+  color: var(--status-aguardando);
+}
+.scopeCount {
+  font-size: 1.125rem;
+  font-weight: var(--fw-bold);
+  color: var(--status-aguardando);
+  font-variant-numeric: tabular-nums;
+}
+.scopeText {
+  font-size: 0.8125rem;
+  font-weight: var(--fw-semibold);
+}
 .bigPct {
   font-size: 1.625rem;
   font-weight: var(--fw-bold);
@@ -190,11 +223,13 @@
 }
 
 /* ── Kanban board ─────────────────────────────────────────────
-   Grid de 5 colunas que cabe em 1440px (larguras em board-layout.ts,
-   aplicadas inline). As colunas CRESCEM COM A PÁGINA (sem rolagem interna):
-   um único scroll, cards visíveis na altura toda da janela e o cabeçalho de
-   cada coluna fica fixo no topo enquanto ela está na tela. `stretch` deixa
-   todas as colunas com a altura da maior → dá para soltar um card em
+   Grid de 6 colunas numa página fluida (larguras em board-layout.ts,
+   aplicadas inline): as colunas dividem a largura toda, mas nunca ficam
+   abaixo do mínimo legível — se não couber, o grid transborda e a PÁGINA
+   rola na horizontal (a barra fica no rodapé da janela).
+   As colunas CRESCEM COM A PÁGINA (sem rolagem interna): um único scroll e
+   o cabeçalho de cada coluna fica fixo no topo enquanto ela está na tela.
+   `stretch` deixa todas com a altura da maior → dá para soltar um card em
    qualquer altura. Sem overflow no board: ele viraria o contêiner de
    rolagem e o cabeçalho fixo (sticky) pararia de acompanhar a página. */
 .board {
@@ -202,13 +237,6 @@
   align-items: stretch;
   gap: 0.875rem;
   padding-bottom: 1rem;
-}
-/* Abaixo da soma das larguras mínimas, volta a rolar na horizontal (o
-   cabeçalho fixo deixa de valer só nesse caso). */
-@media (max-width: 1349px) {
-  .board {
-    overflow-x: auto;
-  }
 }
 .column {
   /* cor de fundo por estado — reaproveitada (opaca) no cabeçalho fixo */
@@ -363,10 +391,24 @@
   text-transform: uppercase;
   color: var(--fg-cinza);
 }
-/* FG ganha a coluna "Figma" (de/para) entre Página e Status. */
+/* FG ganha a coluna "Figma" (de/para) entre Página e Status e a coluna
+   "Correção" (responsável) depois do Status. */
 .listWithFigma .listHead,
 .listWithFigma .listRow {
-  grid-template-columns: 3rem minmax(0, 1fr) 11rem 3.5rem 11rem 12rem 4.25rem;
+  grid-template-columns: 3rem minmax(0, 1fr) 11rem 3.5rem 11rem 9rem 10.5rem 4.25rem;
+}
+.listAssignee {
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--fg-placeholder);
+}
+/* Prioridade + dispositivo antes do título. */
+.listTriage {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-right: 0.4rem;
+  vertical-align: 1px;
 }
 .listRow {
   border-bottom: 1px solid var(--fg-gray-200);

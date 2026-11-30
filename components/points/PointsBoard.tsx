@@ -52,12 +52,24 @@ import {
   deletePoint,
   setPointInFigma,
   setPointImage,
+  updatePointFieldsAction,
+  setPointAssigneeAction,
   type PointDetailsState,
 } from "@/app/projetos/[id]/actions";
 import { validateImageFile } from "@/lib/image";
+import {
+  activeFilterCount,
+  EMPTY_FILTERS,
+  isOutOfScope,
+  matchesPointFilters,
+  pointFiltersToParams,
+  type PointFilters,
+} from "@/lib/point-filters";
 import { uploadImageFile } from "./upload-image";
 import { boardGridTemplate } from "./board-layout";
 import { CommentCount } from "./CommentCount";
+import { PointFiltersBar } from "./PointFiltersBar";
+import { AssigneeBadge, DeviceBadge, PriorityBadge } from "./TriageBadges";
 import styles from "./PointsBoard.module.css";
 
 interface Props {
@@ -72,6 +84,10 @@ interface Props {
   initialView?: BoardView | null;
   /** ?ponto= da URL: abre o modal desse ponto, se visível para o ator. */
   initialPointId?: string | null;
+  /** Filtros vindos da URL (já sem os FG-only, para o externo). */
+  initialFilters?: PointFilters;
+  /** Pessoas FG (responsável pela correção). Vazio para o externo. */
+  users?: { email: string; name: string }[];
 }
 
 type Action =
@@ -79,6 +95,13 @@ type Action =
   | { type: "figma"; id: string; inFigma: boolean }
   | { type: "details"; id: string; details: PointDetails }
   | { type: "image"; id: string; url: string | null }
+  | {
+      type: "triage";
+      id: string;
+      patch: Partial<
+        Pick<ProjectPointWithActor, "priority" | "device" | "assigneeEmail" | "assigneeName" | "assigneeAvatarUrl">
+      >;
+    }
   | { type: "delete"; id: string };
 
 /** Índice da página na ordem canônica; desconhecidas vão para o fim. */
@@ -95,6 +118,8 @@ export function PointsBoard({
   viewer,
   initialView = null,
   initialPointId = null,
+  initialFilters = EMPTY_FILTERS,
+  users = [],
 }: Props) {
   const [points, applyOptimistic] = useOptimistic(
     initialPoints,
@@ -108,10 +133,13 @@ export function PointsBoard({
             ? { inFigma: action.inFigma }
             : action.type === "image"
               ? { errorImageUrl: action.url }
-              : action.details;
+              : action.type === "triage"
+                ? action.patch
+                : action.details;
       return state.map((p) => (p.id === action.id ? { ...p, ...patch } : p));
     }
   );
+  const isFG = viewerType === "fg";
   const [pendingId, setPendingId] = useState<string | null>(null);
   // Pontos com upload de print em andamento (overlay "Enviando…").
   const [uploadingIds, setUploadingIds] = useState<ReadonlySet<string>>(
@@ -119,7 +147,13 @@ export function PointsBoard({
   );
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [activeCategory, setActiveCategory] = useState<string>("todos");
+  // Filtros (página/chip, status, responsável, prioridade, dispositivo, fora
+  // do Figma) — vêm da URL e voltam para ela (ver efeito abaixo).
+  const [filters, setFilters] = useState<PointFilters>(initialFilters);
+  const activeCategory = filters.category ?? "todos";
+  function setActiveCategory(cat: string) {
+    setFilters((f) => ({ ...f, category: cat === "todos" ? null : cat }));
+  }
   // Kanban/Lista: a URL (?view=) manda; sem ela, vale a última escolha deste
   // navegador (localStorage — lida só no cliente; o SSR usa Kanban).
   const [chosenView, setChosenView] = useState<BoardView | null>(initialView);
@@ -156,15 +190,17 @@ export function PointsBoard({
     ? points.find((p) => p.id === openId) ?? null
     : null;
 
-  // Reflete a vista e o modal aberto na URL (?view=lista&ponto=<id>): dá para
-  // recarregar ou mandar o link. Kanban é o padrão, então não vai para a URL.
+  // Reflete a vista, os filtros e o modal aberto na URL (?view=lista&
+  // status=…&ponto=<id>): dá para recarregar ou mandar o link. Kanban é o
+  // padrão, então não vai para a URL.
   const urlPointId = openPointData?.id ?? null;
   useEffect(() => {
     replaceUrlParams({
       view: view === "lista" ? "lista" : null,
+      ...pointFiltersToParams(filters),
       ponto: urlPointId,
     });
-  }, [view, urlPointId]);
+  }, [view, filters, urlPointId]);
 
   const { pct, done, total } = calcProgress(points);
 
@@ -190,17 +226,22 @@ export function PointsBoard({
     (c) => c !== CHECKLIST_COLUMN || hasChecklist
   );
 
-  // Busca ativa → pesquisa em tudo (ignora o chip). Sem busca → filtra pelo chip.
+  // Busca ativa → pesquisa em todas as páginas (ignora o chip). Os demais
+  // filtros (status, responsável, prioridade, dispositivo, fora do Figma)
+  // valem sempre e se combinam.
   const normalizedQuery = query.trim().toLowerCase();
-  const visiblePoints = normalizedQuery
-    ? ordered.filter((p) =>
+  const visiblePoints = ordered.filter(
+    (p) =>
+      (!normalizedQuery ||
         `${p.category} ${p.title} ${p.subtitle ?? ""}`
           .toLowerCase()
-          .includes(normalizedQuery)
-      )
-    : activeCategory === "todos"
-      ? ordered
-      : ordered.filter((p) => p.category === activeCategory);
+          .includes(normalizedQuery)) &&
+      matchesPointFilters(p, filters, { ignoreCategory: !!normalizedQuery })
+  );
+
+  // "Fora do escopo" (FG-only): pedidos avulsos fora do layout aprovado, no
+  // projeto inteiro (não no recorte filtrado) — base para orçar horas extras.
+  const outOfScopeCount = isFG ? points.filter(isOutOfScope).length : 0;
 
   // Progresso do checklist padrão dentro do recorte visível (acompanha o filtro).
   const checklist = calcProgress(visiblePoints.filter((p) => p.isDefault));
@@ -242,13 +283,56 @@ export function PointsBoard({
   }
 
   // De/para com o Figma: marcação interna, só FG altera.
-  const isFG = viewerType === "fg";
   function changeInFigma(pointId: string, inFigma: boolean) {
     setError(null);
     startTransition(async () => {
       applyOptimistic({ type: "figma", id: pointId, inFigma });
       try {
         await setPointInFigma(projectId, pointId, inFigma);
+      } catch {
+        setError("Não foi possível salvar. Tente novamente.");
+      }
+    });
+  }
+
+  /** Prioridade/dispositivo (FG ou dono externo), otimista. */
+  function changeTriage(
+    pointId: string,
+    input: { priority?: string | null; device?: string | null }
+  ) {
+    setError(null);
+    startTransition(async () => {
+      applyOptimistic({
+        type: "triage",
+        id: pointId,
+        patch: input as Partial<Pick<ProjectPointWithActor, "priority" | "device">>,
+      });
+      try {
+        const res = await updatePointFieldsAction(projectId, pointId, input);
+        if ("error" in res) setError(res.error);
+      } catch {
+        setError("Não foi possível salvar. Tente novamente.");
+      }
+    });
+  }
+
+  /** Responsável pela correção (só FG), otimista; o servidor avisa no Slack. */
+  function changeAssignee(pointId: string, email: string | null) {
+    setError(null);
+    const user = users.find((u) => u.email === email) ?? null;
+    startTransition(async () => {
+      applyOptimistic({
+        type: "triage",
+        id: pointId,
+        patch: {
+          assigneeEmail: email,
+          assigneeName: user?.name ?? null,
+          assigneeAvatarUrl: null,
+        },
+      });
+      try {
+        const res = await setPointAssigneeAction(projectId, pointId, email ?? "");
+        if ("error" in res) setError(res.error);
       } catch {
         setError("Não foi possível salvar. Tente novamente.");
       }
@@ -392,6 +476,27 @@ export function PointsBoard({
             </div>
           </div>
 
+          {isFG && (
+            // Resumo para orçar horas extras: pedidos avulsos fora do layout
+            // aprovado (checklist padrão não entra). Clique aplica o filtro.
+            <button
+              type="button"
+              className={styles.scope}
+              aria-pressed={filters.outOfScope}
+              onClick={() =>
+                setFilters((f) => ({ ...f, outOfScope: !f.outOfScope }))
+              }
+              title="Pontos avulsos não previstos no Figma inicial — clique para filtrar"
+            >
+              <span className={styles.scopeCount}>{outOfScopeCount}</span>
+              <span className={styles.scopeText}>
+                {outOfScopeCount === 1
+                  ? "pedido fora do layout aprovado"
+                  : "pedidos fora do layout aprovado"}
+              </span>
+            </button>
+          )}
+
           <div className={styles.searchWrap}>
             <svg
               className={styles.searchIcon}
@@ -514,9 +619,16 @@ export function PointsBoard({
         </div>
       </div>
 
+      <PointFiltersBar
+        filters={filters}
+        onChange={setFilters}
+        isFG={isFG}
+        users={users}
+      />
+
       {visiblePoints.length === 0 ? (
         <div className={styles.emptyAll}>
-          {normalizedQuery
+          {normalizedQuery || activeFilterCount(filters) > 0
             ? "Nenhum ponto encontrado com os filtros atuais."
             : "Nenhum ponto de QA nesta página ainda."}
         </div>
@@ -636,6 +748,7 @@ export function PointsBoard({
             <span>Página</span>
             {isFG && <span title="Previsto no Figma inicial">Figma</span>}
             <span>Status</span>
+            {isFG && <span title="Responsável pela correção">Correção</span>}
             <span>Atualização</span>
             <span />
           </div>
@@ -662,6 +775,12 @@ export function PointsBoard({
                   <span className={styles.listTitle}>
                     {point.isDefault && (
                       <span className={styles.listChecklistTag}>Checklist FG</span>
+                    )}
+                    {(point.priority || point.device) && (
+                      <span className={styles.listTriage}>
+                        <PriorityBadge value={point.priority} />
+                        <DeviceBadge value={point.device} />
+                      </span>
                     )}
                     <button
                       type="button"
@@ -705,6 +824,18 @@ export function PointsBoard({
                     <Pill label={meta.label} color={meta.color} weak={meta.weak} />
                   )}
                 </span>
+                {isFG && (
+                  <span className={styles.listAssignee}>
+                    {point.assigneeName ? (
+                      <AssigneeBadge
+                        name={point.assigneeName}
+                        avatarUrl={point.assigneeAvatarUrl}
+                      />
+                    ) : (
+                      "—"
+                    )}
+                  </span>
+                )}
                 {audit ? (
                   <span
                     className={styles.listWhen}
@@ -786,6 +917,11 @@ export function PointsBoard({
             imageBusy={uploadingIds.has(open.id)}
             onImageFile={
               canEditPoint(open) ? (f) => changeImage(open.id, f) : undefined
+            }
+            onTriageChange={(input) => changeTriage(open.id, input)}
+            users={users}
+            onAssigneeChange={
+              isFG ? (email) => changeAssignee(open.id, email) : undefined
             }
             onClose={() => setOpenId(null)}
           />

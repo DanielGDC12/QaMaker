@@ -52,6 +52,12 @@ export const projects = pgTable(
     // admin ficam fora do sistema de propósito.
     figmaUrl: text("figma_url"),
     adminUrl: text("admin_url"),
+    // Plataforma da loja (valor de PLATFORMS em lib/project-fields.ts —
+    // texto validado no app, não enum, para incluir novas sem migração),
+    // URL da loja/homologação e link da task no Runrun. FG-only, opcionais.
+    platform: text("platform"),
+    storeUrl: text("store_url"),
+    runrunUrl: text("runrun_url"),
   },
   (t) => [index("idx_projects_created_by").on(t.createdBy)]
 );
@@ -129,6 +135,12 @@ export const projectPoints = pgTable(
     inFigma: boolean("in_figma").default(false).notNull(),
     // Somente exibição ("Atualizado por X"). Sem FK — pode ser um share.id.
     updatedBy: text("updated_by"),
+    // Triagem (lib/point-fields.ts), todos opcionais. Responsável pela
+    // correção é usuário FG e FG-only (o externo nunca vê); prioridade e
+    // dispositivo são texto validado no app (vistos pelo externo).
+    assigneeEmail: text("assignee_email").references(() => users.email),
+    priority: text("priority"),
+    device: text("device"),
   },
   (t) => [
     index("idx_project_points_project").on(t.projectId),

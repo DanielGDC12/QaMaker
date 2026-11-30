@@ -153,6 +153,24 @@ export async function resolveSlackId(email: string): Promise<string | null> {
 }
 
 /**
+ * DM para uma pessoa (ex.: responsável pela correção recém-atribuído).
+ * Pula quando é a própria pessoa que agiu. NUNCA lança — roda em `after()`.
+ */
+export async function notifyUser(
+  email: string | null,
+  message: SlackMessage,
+  opts?: { skipEmail?: string | null }
+): Promise<void> {
+  try {
+    if (!email || email === opts?.skipEmail) return;
+    const slackId = await resolveSlackId(email);
+    if (slackId) await postDM(slackId, message);
+  } catch (err) {
+    console.warn(`[slack] notifyUser erro (${email})`, err);
+  }
+}
+
+/**
  * Notifica os responsáveis do projeto (Dev e Atendimento) via DM no Slack.
  * - No-op silencioso se o projeto não tem nenhum dos dois.
  * - A mesma pessoa nos dois papéis recebe uma DM só.

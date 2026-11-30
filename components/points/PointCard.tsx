@@ -5,6 +5,7 @@ import { StatusDropdown } from "./StatusDropdown";
 import { ImageSlot } from "./ImageSlot";
 import { FigmaCheckbox } from "./FigmaCheckbox";
 import { CommentCount } from "./CommentCount";
+import { AssigneeBadge, DeviceBadge, PriorityBadge } from "./TriageBadges";
 import { shouldOpenFromClick } from "./click-target";
 import { ACCEPT_ATTR } from "@/lib/image";
 import { LinkifiedText } from "@/components/ui/LinkifiedText";
@@ -169,6 +170,8 @@ export function PointCard({
       <div className={styles.body}>
         <div className={styles.meta}>
           <span className={styles.num}>{String(number).padStart(2, "0")}</span>
+          <PriorityBadge value={point.priority} />
+          <DeviceBadge value={point.device} />
           <span className={styles.tag}>{point.category}</span>
           {point.isDefault && (
             <span
@@ -294,6 +297,15 @@ export function PointCard({
           <p className={styles.subtitle}>
             <LinkifiedText text={point.subtitle} />
           </p>
+        )}
+        {point.assigneeName && (
+          <div className={styles.assigneeRow}>
+            <span className={styles.assigneeLabel}>Correção</span>
+            <AssigneeBadge
+              name={point.assigneeName}
+              avatarUrl={point.assigneeAvatarUrl}
+            />
+          </div>
         )}
         {(audit || point.commentCount > 0) && (
         <div className={styles.footRow}>

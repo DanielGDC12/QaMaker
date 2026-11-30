@@ -23,28 +23,34 @@ import {
   getPointComment,
   deletePointComment,
   setProjectRole,
-  setProjectLinks,
-  userExists,
+  setProjectInfo,
   getProjectProgress,
   getProjectName,
   type PointCommentView,
 } from "@/lib/db/queries";
 import type { ProjectPoint } from "@/lib/db/schema";
-import { notifyProjectTeam } from "@/lib/slack";
+import { notifyProjectTeam, notifyUser } from "@/lib/slack";
 import {
   isProjectRole,
   PROJECT_ROLE_META,
   type ProjectRole,
 } from "@/lib/project-roles";
-import { normalizeProjectUrl } from "@/lib/project-links";
+import { parseProjectInfo, type ProjectInfoInput } from "@/lib/project-fields";
+import {
+  parseDevice,
+  parsePriority,
+  type Device,
+  type Priority,
+} from "@/lib/point-fields";
+import { parseAssignableUser } from "@/lib/assignable-user";
 import { confirmsProjectName } from "@/lib/project-delete";
-import { isAssignableUser } from "@/lib/hidden-users";
 import { parsePointDetails, type PointDetailsInput } from "@/lib/point-details";
 import {
   appOriginFromHeaders,
   pointStatusChangedMessage,
   newPointMessage,
   projectCompletedMessage,
+  pointAssignedMessage,
 } from "@/lib/slack-messages";
 import {
   POINT_STATUSES,
@@ -103,14 +109,16 @@ function assertCanMutate(
  * entra no fim da lista da sua página (display_order = maior atual + 1).
  * A imagem de erro é opcional e já vem enviada (URL do Blob) — o upload é
  * feito no cliente antes de chamar esta action, para a criação ser atômica.
- * Retorna o `pointId` criado. Permitido para FG e ator externo; o checkbox
- * "Previsto no Figma" só é lido para FG (o externo nem o vê).
+ * Retorna o `pointId` criado. Permitido para FG e ator externo. Prioridade e
+ * dispositivo valem para os dois; "Previsto no Figma" e o responsável pela
+ * correção só são lidos para FG (o externo nem os vê).
  */
 export async function addPoint(
   projectId: string,
   formData: FormData
 ): Promise<AddPointState> {
   const actor = await requireProjectActor(projectId);
+  const isFG = actor.type === "fg";
 
   const category = String(formData.get("category") ?? "") as Category;
   const title = String(formData.get("title") ?? "").trim();
@@ -118,11 +126,20 @@ export async function addPoint(
   const rawImage = String(formData.get("errorImageUrl") ?? "").trim();
   // Só aceitamos URL de Blob (https) vinda do nosso próprio endpoint de upload.
   const errorImageUrl = rawImage.startsWith("https://") ? rawImage : null;
-  const inFigma = actor.type === "fg" && formData.get("inFigma") === "on";
+  const inFigma = isFG && formData.get("inFigma") === "on";
 
   if (!CATEGORIES.includes(category)) return { error: "Página inválida." };
   if (!title) return { error: "Informe o título do ponto." };
   if (title.length > 200) return { error: "Título muito longo." };
+
+  const priority = parsePriority(formData.get("priority"));
+  if (!priority.ok) return { error: priority.error };
+  const device = parseDevice(formData.get("device"));
+  if (!device.ok) return { error: device.error };
+  const assignee = isFG
+    ? await parseAssignableUser(formData.get("assigneeEmail"))
+    : ({ ok: true, value: null } as const);
+  if (!assignee.ok) return { error: "Responsável inválido." };
 
   const nextOrder = (await getMaxDisplayOrder(projectId)) + 1;
 
@@ -135,13 +152,18 @@ export async function addPoint(
       displayOrder: nextOrder,
       errorImageUrl,
       inFigma,
+      priority: priority.value,
+      device: device.value,
+      assigneeEmail: assignee.value,
     },
     { id: actorId(actor), isExternal: actor.type === "external" }
   );
 
-  // Notifica Dev e Atendimento (best-effort, após a resposta).
+  // Notifica Dev e Atendimento e, se houver, o responsável pela correção
+  // (best-effort, após a resposta; ninguém é avisado da própria ação).
   const origin = appOriginFromHeaders(await headers());
   const projectName = (await getProjectName(projectId)) ?? "Projeto";
+  const skipEmail = actorEmail(actor);
   after(() =>
     notifyProjectTeam(
       projectId,
@@ -152,9 +174,26 @@ export async function addPoint(
         actorName: actorLabel(actor),
         pointTitle: title,
       }),
-      { skipEmail: actorEmail(actor) }
+      { skipEmail }
     )
   );
+  if (assignee.value) {
+    const assigneeEmail = assignee.value;
+    after(() =>
+      notifyUser(
+        assigneeEmail,
+        pointAssignedMessage({
+          origin,
+          projectId,
+          projectName,
+          actorName: actorLabel(actor),
+          pointId: point.id,
+          pointTitle: title,
+        }),
+        { skipEmail }
+      )
+    );
+  }
 
   revalidatePath(`/projetos/${projectId}`);
   return { ok: true, pointId: point.id };
@@ -340,12 +379,10 @@ export async function setProjectRoleAction(
     await requireFGUser();
     if (!isProjectRole(role)) return { error: "Papel inválido." };
 
-    const value = email.trim() || null;
-    if (value && (!isAssignableUser(value) || !(await userExists(value)))) {
-      return { error: "Usuário inválido." };
-    }
+    const user = await parseAssignableUser(email);
+    if (!user.ok) return { error: "Usuário inválido." };
 
-    await setProjectRole(projectId, role, value);
+    await setProjectRole(projectId, role, user.value);
     revalidatePath(`/projetos/${projectId}`);
     revalidatePath("/projetos");
     return { ok: true };
@@ -356,37 +393,122 @@ export async function setProjectRoleAction(
   }
 }
 
-export interface ProjectLinksState {
+export interface ProjectInfoState {
   error?: string;
   ok?: boolean;
 }
 
 /**
- * Salva os links de Figma e Admin do projeto (campo vazio remove o link).
- * SOMENTE FG — nunca use requireProjectActor aqui: o externo não vê os links.
+ * Salva plataforma e links do projeto (loja, Runrun, Figma, Admin — campo
+ * vazio remove). SOMENTE FG — nunca use requireProjectActor aqui: o externo
+ * não vê esses dados.
  */
-export async function setProjectLinksAction(
+export async function setProjectInfoAction(
   projectId: string,
-  figmaUrl: string,
-  adminUrl: string
-): Promise<ProjectLinksState> {
+  input: ProjectInfoInput
+): Promise<ProjectInfoState> {
   try {
     await requireFGUser();
 
-    const figma = normalizeProjectUrl(figmaUrl);
-    if (!figma.ok) return { error: `Figma: ${figma.error}` };
-    const admin = normalizeProjectUrl(adminUrl);
-    if (!admin.ok) return { error: `Admin: ${admin.error}` };
+    const info = parseProjectInfo(input);
+    if (!info.ok) return { error: info.error };
 
-    await setProjectLinks(projectId, {
-      figmaUrl: figma.url,
-      adminUrl: admin.url,
-    });
+    await setProjectInfo(projectId, info.value);
     revalidatePath(`/projetos/${projectId}`);
+    revalidatePath("/projetos");
     return { ok: true };
   } catch {
-    return { error: "Não foi possível salvar os links." };
+    return { error: "Não foi possível salvar os dados do projeto." };
   }
+}
+
+export type PointFieldsState = { ok: true } | { error: string };
+
+/**
+ * Prioridade e/ou dispositivo de um ponto (null limpa). Mesma posse de
+ * status/excluir: FG em tudo, externo só nos próprios pontos.
+ */
+export async function updatePointFieldsAction(
+  projectId: string,
+  pointId: string,
+  input: { priority?: string | null; device?: string | null }
+): Promise<PointFieldsState> {
+  try {
+    const actor = await requireProjectActor(projectId);
+    const point = await getProjectPoint(pointId);
+    assertCanMutate(actor, point, projectId);
+
+    const patch: { priority?: Priority | null; device?: Device | null } = {};
+    if (input.priority !== undefined) {
+      const p = parsePriority(input.priority ?? "");
+      if (!p.ok) return { error: p.error };
+      patch.priority = p.value;
+    }
+    if (input.device !== undefined) {
+      const d = parseDevice(input.device ?? "");
+      if (!d.ok) return { error: d.error };
+      patch.device = d.value;
+    }
+    if (Object.keys(patch).length === 0) return { ok: true };
+
+    await updateProjectPoint(pointId, patch, actorId(actor));
+  } catch {
+    return { error: "Não foi possível salvar." };
+  }
+  revalidatePath(`/projetos/${projectId}`);
+  return { ok: true };
+}
+
+/**
+ * Define ou remove o responsável pela correção do ponto ("" remove).
+ * SOMENTE FG — nunca use requireProjectActor aqui: o externo nem vê o campo.
+ * Avisa a pessoa atribuída no Slack (exceto quando ela mesma se atribuiu).
+ */
+export async function setPointAssigneeAction(
+  projectId: string,
+  pointId: string,
+  email: string
+): Promise<PointFieldsState> {
+  let assigned: { email: string; title: string; actor: string } | null = null;
+  try {
+    const user = await requireFGUser();
+    const point = await getProjectPoint(pointId);
+    if (!point || point.projectId !== projectId) throw new AccessDeniedError();
+
+    const next = await parseAssignableUser(email);
+    if (!next.ok) return { error: "Responsável inválido." };
+    if (next.value === point.assigneeEmail) return { ok: true };
+
+    await updateProjectPoint(pointId, { assigneeEmail: next.value }, user.email);
+    if (next.value) {
+      assigned = { email: next.value, title: point.title, actor: user.email };
+    }
+  } catch {
+    return { error: "Não foi possível definir o responsável." };
+  }
+
+  if (assigned) {
+    const { email: to, title, actor } = assigned;
+    const origin = appOriginFromHeaders(await headers());
+    const projectName = (await getProjectName(projectId)) ?? "Projeto";
+    after(() =>
+      notifyUser(
+        to,
+        pointAssignedMessage({
+          origin,
+          projectId,
+          projectName,
+          actorName: actor,
+          pointId,
+          pointTitle: title,
+        }),
+        { skipEmail: actor }
+      )
+    );
+  }
+
+  revalidatePath(`/projetos/${projectId}`);
+  return { ok: true };
 }
 
 /* ══════════════════════════════════════════════════════════════

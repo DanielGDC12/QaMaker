@@ -62,11 +62,37 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   mesma pessoa e sem avisar quem fez a ação (`notificationRecipients`) — em:
   ponto novo, entrada em Aguardando validação, Feito/Não possível e projeto
   concluído.
-- **Layout do Kanban** (`PointsBoard.module.css` + `board-layout.ts`): grid de
-  6 colunas que cabe em 1440px (coluna vazia compacta). As colunas crescem
-  com a página (sem scroll interno) e o cabeçalho é `sticky` — por isso o
-  `.board` não pode ter `overflow` (viraria o contêiner de rolagem e o
-  sticky pararia), exceto no fallback < 1350px.
+- **Layout do Kanban** (`PointsBoard.module.css` + `board-layout.ts`): a
+  página do projeto é **fluida** (100% da largura, sem o teto de 1400px) e o
+  grid de 6 colunas divide a largura toda, com mínimo legível por coluna
+  (14rem; vazia compacta). Se não couber, a página rola na horizontal — o
+  card nunca é espremido. As colunas crescem com a página (sem scroll
+  interno) e o cabeçalho é `sticky` — por isso o `.board` não pode ter
+  `overflow` (viraria o contêiner de rolagem e o sticky pararia).
+- **Campos do projeto** (`lib/project-fields.ts`, migração 0011, FG-only):
+  plataforma (texto validado em `PLATFORMS`, não enum — incluir nova não
+  precisa de migração), `store_url`, `runrun_url`, além de Figma/Admin.
+  Todas as URLs passam por `normalizeProjectUrl`. Criação (`createProject`,
+  com Dev/Atendimento) e edição (`setProjectInfoAction`) usam
+  `parseProjectInfo`; o formulário é `ProjectInfoFields`.
+- **Triagem do ponto** (`lib/point-fields.ts`, migração 0011): prioridade e
+  dispositivo (texto validado; o externo vê e define nos próprios pontos —
+  `updatePointFieldsAction`, mesma posse de status) e responsável pela
+  correção `assignee_email` (FG-only: `setPointAssigneeAction` com
+  `requireFGUser`, `getProjectPoints` zera para o externo, `addPoint` só lê
+  de FG). Atribuir avisa a pessoa no Slack (`notifyUser` +
+  `pointAssignedMessage`, link com `?ponto=`). `/api/ext/cards` aceita os
+  três como opcionais e **tolerantes** (`lenientPointFields`: ausente ou
+  inválido → null, nunca erro). Pessoas são validadas por
+  `parseAssignableUser` (`lib/assignable-user.ts`).
+- **Filtros**: projeto (`lib/point-filters.ts`) — página, status,
+  responsável (FG), prioridade, dispositivo e "Fora do Figma" (FG), na URL
+  via `replaceUrlParams`; responsável e escopo são descartados para o
+  externo. "Fora do escopo" = `isOutOfScope` (avulso e `!in_figma`), a mesma
+  regra no contador do topo e no filtro. Lista `/projetos`
+  (`lib/project-filters.ts`) — busca por nome, Pessoa (Dev OU Atendimento,
+  ou "sem responsável") e plataforma, aplicados no servidor via
+  searchParams.
 - **Selects**: cada `<select>` estiliza a própria caixa no CSS Module com
   `appearance: var(--select-appearance)`; `app/globals.css` liga o select
   customizável (`base-select`) onde o navegador suporta, estilizando a lista

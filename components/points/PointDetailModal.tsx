@@ -8,6 +8,9 @@ import { FigmaCheckbox } from "./FigmaCheckbox";
 import { CATEGORIES, POINT_STATUS_META, type PointStatus } from "@/lib/constants";
 import { isVideoUrl } from "@/lib/media";
 import { ACCEPT_ATTR, firstClipboardImage } from "@/lib/image";
+import { DEVICES, PRIORITIES } from "@/lib/point-fields";
+import { TriageSelect } from "./TriageSelect";
+import { DeviceBadge, PriorityBadge } from "./TriageBadges";
 import { formatDateTime, formatRelativeTime } from "@/lib/format-date";
 import { pointAuditLine } from "@/lib/point-audit";
 import { useNow } from "@/lib/use-now";
@@ -55,6 +58,12 @@ interface Props {
   imageBusy?: boolean;
   /** Anexa/troca o print (arquivo ou Ctrl+V) — só se `editable`. */
   onImageFile?: (file: File) => void;
+  /** Prioridade/dispositivo (salva na hora; só tem efeito se `editable`). */
+  onTriageChange?: (input: { priority?: string | null; device?: string | null }) => void;
+  /** Pessoas FG para o responsável pela correção. */
+  users?: { email: string; name: string }[];
+  /** Responsável pela correção — só passado para FG. */
+  onAssigneeChange?: (email: string | null) => void;
   onClose: () => void;
 }
 
@@ -71,6 +80,9 @@ export function PointDetailModal({
   onInFigmaChange,
   imageBusy = false,
   onImageFile,
+  onTriageChange,
+  users = [],
+  onAssigneeChange,
   onClose,
 }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -467,6 +479,46 @@ export function PointDetailModal({
             {audit.verb} <strong>{audit.name}</strong> ·{" "}
             {formatDateTime(audit.at)}
           </p>
+        )}
+
+        {/* Triagem: prioridade e dispositivo (quem edita o ponto, inclusive
+            o externo nos próprios) e responsável pela correção (só FG). */}
+        {editable && onTriageChange ? (
+          <div className={styles.triage}>
+            <TriageSelect
+              id="detail-priority"
+              label="Prioridade"
+              emptyLabel="Sem prioridade"
+              options={PRIORITIES}
+              value={point.priority}
+              onChange={(v) => onTriageChange({ priority: v })}
+            />
+            <TriageSelect
+              id="detail-device"
+              label="Dispositivo"
+              emptyLabel="Não informado"
+              options={DEVICES}
+              value={point.device}
+              onChange={(v) => onTriageChange({ device: v })}
+            />
+            {onAssigneeChange && (
+              <TriageSelect
+                id="detail-assignee"
+                label="Responsável"
+                emptyLabel="Ninguém"
+                options={users.map((u) => ({ value: u.email, label: u.name }))}
+                value={point.assigneeEmail}
+                onChange={onAssigneeChange}
+              />
+            )}
+          </div>
+        ) : (
+          (point.priority || point.device) && (
+            <div className={styles.triageStatic}>
+              <PriorityBadge value={point.priority} />
+              <DeviceBadge value={point.device} />
+            </div>
+          )
         )}
 
         {onInFigmaChange && (

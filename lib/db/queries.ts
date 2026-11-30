@@ -16,6 +16,8 @@ import type { Actor } from "@/lib/auth-guard";
 import { actorDisplayName } from "@/lib/point-audit";
 import { HIDDEN_USER_EMAILS } from "@/lib/hidden-users";
 import type { ProjectRole } from "@/lib/project-roles";
+import type { ProjectInfo } from "@/lib/project-fields";
+import type { Device, Priority } from "@/lib/point-fields";
 
 /* ── Usuários ─────────────────────────────────────────────── */
 export async function upsertUser(u: {
@@ -52,6 +54,9 @@ export interface ProjectWithProgress {
   name: string;
   createdAt: Date;
   createdBy: string;
+  platform: string | null;
+  devEmail: string | null;
+  atendimentoEmail: string | null;
   devName: string | null;
   atendimentoName: string | null;
   total: number;
@@ -73,6 +78,9 @@ export async function listProjectsWithProgress(): Promise<
       name: projects.name,
       createdAt: projects.createdAt,
       createdBy: projects.createdBy,
+      platform: projects.platform,
+      devEmail: projects.devEmail,
+      atendimentoEmail: projects.atendimentoEmail,
       devName: devUser.name,
       atendimentoName: atendimentoUser.name,
       total: totalCount,
@@ -145,14 +153,11 @@ export async function setProjectRole(
 }
 
 /**
- * Grava os links de Figma e Admin do projeto (null remove). Os valores já
- * chegam normalizados por `normalizeProjectUrl` na action que chama.
+ * Grava plataforma e links do projeto (null remove). Os valores já chegam
+ * validados por `parseProjectInfo` na action que chama.
  */
-export async function setProjectLinks(
-  projectId: string,
-  links: { figmaUrl: string | null; adminUrl: string | null }
-) {
-  await db.update(projects).set(links).where(eq(projects.id, projectId));
+export async function setProjectInfo(projectId: string, info: ProjectInfo) {
+  await db.update(projects).set(info).where(eq(projects.id, projectId));
 }
 
 /** True se o e-mail corresponde a um usuário FG existente. */
@@ -185,6 +190,9 @@ export type ProjectPointWithActor = typeof projectPoints.$inferSelect & {
   updatedByAvatarUrl: string | null;
   wasUpdated: boolean;
   commentCount: number;
+  /** Responsável pela correção (users.name) — null para o externo. */
+  assigneeName: string | null;
+  assigneeAvatarUrl: string | null;
 };
 
 /**
@@ -211,6 +219,7 @@ export async function getProjectPoints(
   const updatedByShare = alias(projectShares, "updated_by_share");
   const createdByUser = alias(users, "created_by_user");
   const updatedByUser = alias(users, "updated_by_user");
+  const assigneeUser = alias(users, "assignee_user");
 
   const rows = await db
     .select({
@@ -230,6 +239,11 @@ export async function getProjectPoints(
       isDefault: projectPoints.isDefault,
       inFigma: projectPoints.inFigma,
       updatedBy: projectPoints.updatedBy,
+      assigneeEmail: projectPoints.assigneeEmail,
+      priority: projectPoints.priority,
+      device: projectPoints.device,
+      assigneeName: assigneeUser.name,
+      assigneeAvatarUrl: assigneeUser.avatarUrl,
       createdByShareName: createdByShare.displayName,
       createdByUserName: createdByUser.name,
       createdByAvatarUrl: createdByUser.avatarUrl,
@@ -251,6 +265,7 @@ export async function getProjectPoints(
     )
     .leftJoin(createdByUser, eq(projectPoints.createdBy, createdByUser.email))
     .leftJoin(updatedByUser, eq(projectPoints.updatedBy, updatedByUser.email))
+    .leftJoin(assigneeUser, eq(projectPoints.assigneeEmail, assigneeUser.email))
     .where(
       actor.type === "fg"
         ? eq(projectPoints.projectId, projectId)
@@ -280,8 +295,12 @@ export async function getProjectPoints(
         updatedByShareName,
         updatedByUserName
       ),
-      // "Previsto no Figma" é marcação interna da FG: nem chega ao externo.
+      // Marcações internas da FG nem chegam ao externo: "Previsto no Figma" e
+      // o responsável pela correção (prioridade/dispositivo ele vê).
       inFigma: actor.type === "fg" ? r.inFigma : false,
+      assigneeEmail: actor.type === "fg" ? r.assigneeEmail : null,
+      assigneeName: actor.type === "fg" ? r.assigneeName : null,
+      assigneeAvatarUrl: actor.type === "fg" ? r.assigneeAvatarUrl : null,
     })
   );
 }
@@ -296,17 +315,18 @@ export async function getProjectPoints(
 export async function createProject(
   name: string,
   createdBy: string,
-  // A extensão (/api/ext/projects) cria sem links; a UI pode mandar ambos.
-  links: { figmaUrl: string | null; adminUrl: string | null } = {
-    figmaUrl: null,
-    adminUrl: null,
-  }
+  // A extensão (/api/ext/projects) cria só com nome; a UI manda plataforma,
+  // links e responsáveis (já validados na action).
+  extra: Partial<ProjectInfo> & {
+    devEmail?: string | null;
+    atendimentoEmail?: string | null;
+  } = {}
 ): Promise<string> {
   const id = crypto.randomUUID();
   const template = await listChecklistTemplate();
   const insertProject = db
     .insert(projects)
-    .values({ id, name, createdBy, ...links });
+    .values({ id, name, createdBy, ...extra });
 
   // Template vazio (todos os itens removidos na aba Checklist FG): o projeto
   // nasce sem pontos — o Drizzle não aceita insert com lista vazia.
@@ -348,6 +368,9 @@ export async function updateProjectPoint(
     errorImageUrl?: string | null;
     notes?: string | null;
     inFigma?: boolean;
+    priority?: Priority | null;
+    device?: Device | null;
+    assigneeEmail?: string | null;
   },
   updatedBy: string
 ) {
@@ -384,6 +407,9 @@ export async function addProjectPoint(
     displayOrder: number;
     errorImageUrl?: string | null;
     inFigma?: boolean;
+    priority?: Priority | null;
+    device?: Device | null;
+    assigneeEmail?: string | null;
   },
   /** Autor: `id` = e-mail FG ou share.id; `isExternal` marca a origem. */
   author: { id: string; isExternal: boolean }
@@ -589,6 +615,10 @@ export async function createExtensionCard(
     title: string;
     description: string | null;
     errorImageUrl: string;
+    // Triagem opcional (a extensão atual não envia → null).
+    priority?: Priority | null;
+    device?: Device | null;
+    assigneeEmail?: string | null;
   },
   createdBy: string
 ) {
@@ -603,6 +633,9 @@ export async function createExtensionCard(
       displayOrder,
       status: "pendente",
       errorImageUrl: data.errorImageUrl,
+      priority: data.priority ?? null,
+      device: data.device ?? null,
+      assigneeEmail: data.assigneeEmail ?? null,
       createdBy,
       createdByIsExternal: false,
       createdViaExtension: true,

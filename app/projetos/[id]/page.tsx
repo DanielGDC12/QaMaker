@@ -13,6 +13,7 @@ import { ProjectMenu } from "@/components/projects/ProjectMenu";
 import { ProjectRoleSelect } from "@/components/projects/ProjectRoleSelect";
 import { ProjectLinks } from "@/components/projects/ProjectLinks";
 import { ShareManagementPanel } from "@/components/shares/ShareManagementPanel";
+import { parsePointFilters } from "@/lib/point-filters";
 import styles from "./detalhe.module.css";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +62,9 @@ export default async function ProjetoDetalhePage({
   if (!project) notFound();
 
   const isFG = actor.type === "fg";
+  // Filtros da URL (?status=&resp=&prioridade=…); os FG-only são descartados
+  // para o externo.
+  const initialFilters = parsePointFilters(query, actor.type);
   const points = await getProjectPoints(id, actor);
   const shares = isFG ? await listSharesForProject(id) : [];
   const users = isFG ? await listUsers() : [];
@@ -102,8 +106,13 @@ export default async function ProjetoDetalhePage({
           {isFG && (
             <ProjectLinks
               projectId={project.id}
-              figmaUrl={project.figmaUrl}
-              adminUrl={project.adminUrl}
+              info={{
+                platform: project.platform,
+                storeUrl: project.storeUrl,
+                runrunUrl: project.runrunUrl,
+                figmaUrl: project.figmaUrl,
+                adminUrl: project.adminUrl,
+              }}
             />
           )}
         </div>
@@ -127,7 +136,7 @@ export default async function ProjetoDetalhePage({
           {isFG && (
             <ShareManagementPanel projectId={project.id} shares={shares} />
           )}
-          <AddPointButton projectId={project.id} showFigma={isFG} />
+          <AddPointButton projectId={project.id} showFigma={isFG} users={users} />
           {isFG && (
             <ProjectMenu projectId={project.id} projectName={project.name} />
           )}
@@ -149,6 +158,8 @@ export default async function ProjetoDetalhePage({
           viewer={viewer}
           initialView={initialView}
           initialPointId={initialPointId}
+          initialFilters={initialFilters}
+          users={users}
         />
       )}
     </main>
