@@ -7,14 +7,18 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius);
   box-shadow: var(--shadow-sm);
-  cursor: pointer;
   transition: box-shadow 0.15s ease, transform 0.15s ease,
     border-color 0.15s ease, opacity 0.15s ease;
 }
 .card:hover {
   box-shadow: var(--shadow-md);
 }
-.card:focus-visible {
+/* Clique no corpo abre o detalhe (atalho de mouse; o controle é o título). */
+.clickable {
+  cursor: pointer;
+}
+/* Navegação por teclado: o anel de foco do título contorna o card todo. */
+.card:has(.titleBtn:focus-visible) {
   outline: 2px solid var(--fg-rosa);
   outline-offset: 2px;
 }
@@ -181,11 +185,36 @@
   color: var(--fg-bordo-ink);
   line-height: var(--lh-snug);
 }
+/* Título = botão que abre o detalhe (visual de texto). */
+.titleBtn {
+  display: inline;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.titleBtn:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.titleBtn:focus-visible {
+  outline: none; /* o anel aparece no card (ver .card:has) */
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .subtitle {
   font-size: 0.8125rem;
   color: var(--fg-cinza);
   line-height: var(--lh-body);
   text-wrap: pretty;
+  /* mantém as quebras de linha digitadas; URLs longas quebram */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .footRow {

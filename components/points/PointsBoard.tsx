@@ -1,12 +1,31 @@
 "use client";
 
-import { useOptimistic, startTransition, useState, type DragEvent } from "react";
+import {
+  useEffect,
+  useOptimistic,
+  startTransition,
+  useState,
+  useSyncExternalStore,
+  type DragEvent,
+  type MouseEvent,
+} from "react";
 import { ProgressBar, Pill } from "@/components/ui";
 import { PointCard } from "./PointCard";
 import { PointDetailModal, type Viewer } from "./PointDetailModal";
 import { StatusDropdown } from "./StatusDropdown";
 import { FigmaCheckbox } from "./FigmaCheckbox";
+import { shouldOpenFromClick } from "./click-target";
+import {
+  replaceUrlParams,
+  readStoredView,
+  storeView,
+  subscribeStoredView,
+  type BoardView,
+} from "./url-state";
 import { Toast } from "@/components/ui/Toast";
+import { LinkifiedText } from "@/components/ui/LinkifiedText";
+import { formatDateTime } from "@/lib/format-date";
+import { pointAuditLine } from "@/lib/point-audit";
 import {
   calcProgress,
   CATEGORIES,
@@ -42,6 +61,10 @@ interface Props {
   currentShareId: string | null;
   /** Identidade do visitante (autor de comentários). */
   viewer: Viewer;
+  /** ?view= da URL (null = sem parâmetro → preferência salva ou Kanban). */
+  initialView?: BoardView | null;
+  /** ?ponto= da URL: abre o modal desse ponto, se visível para o ator. */
+  initialPointId?: string | null;
 }
 
 type Action =
@@ -50,20 +73,11 @@ type Action =
   | { type: "details"; id: string; details: PointDetails }
   | { type: "delete"; id: string };
 
-type View = "kanban" | "lista";
-
 /** Índice da página na ordem canônica; desconhecidas vão para o fim. */
 function catOrder(cat: string) {
   const i = CATEGORIES.indexOf(cat as (typeof CATEGORIES)[number]);
   return i === -1 ? CATEGORIES.length : i;
 }
-
-const whenFmt = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit",
-  month: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 export function PointsBoard({
   projectId,
@@ -71,6 +85,8 @@ export function PointsBoard({
   viewerType,
   currentShareId,
   viewer,
+  initialView = null,
+  initialPointId = null,
 }: Props) {
   const [points, applyOptimistic] = useOptimistic(
     initialPoints,
@@ -90,10 +106,24 @@ export function PointsBoard({
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<string>("todos");
-  const [view, setView] = useState<View>("kanban");
+  // Kanban/Lista: a URL (?view=) manda; sem ela, vale a última escolha deste
+  // navegador (localStorage — lida só no cliente; o SSR usa Kanban).
+  const [chosenView, setChosenView] = useState<BoardView | null>(initialView);
+  const storedView = useSyncExternalStore(
+    subscribeStoredView,
+    readStoredView,
+    () => null
+  );
+  const view: BoardView = chosenView ?? storedView ?? "kanban";
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<BoardColumn | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // ?ponto=<id> abre o modal — só se o ponto estiver na lista do ator (o
+  // externo recebe apenas pontos externos; os demais são ignorados).
+  const [openId, setOpenId] = useState<string | null>(() =>
+    initialPointId && initialPoints.some((p) => p.id === initialPointId)
+      ? initialPointId
+      : null
+  );
   // O modal abre direto no formulário quando o usuário clica em "Editar".
   const [openEditing, setOpenEditing] = useState(false);
 
@@ -101,6 +131,26 @@ export function PointsBoard({
     setOpenId(pointId);
     setOpenEditing(editing);
   }
+
+  function changeView(next: BoardView) {
+    setChosenView(next);
+    storeView(next);
+  }
+
+  // Ponto do modal (some se for excluído enquanto aberto).
+  const openPointData = openId
+    ? points.find((p) => p.id === openId) ?? null
+    : null;
+
+  // Reflete a vista e o modal aberto na URL (?view=lista&ponto=<id>): dá para
+  // recarregar ou mandar o link. Kanban é o padrão, então não vai para a URL.
+  const urlPointId = openPointData?.id ?? null;
+  useEffect(() => {
+    replaceUrlParams({
+      view: view === "lista" ? "lista" : null,
+      ponto: urlPointId,
+    });
+  }, [view, urlPointId]);
 
   const { pct, done, total } = calcProgress(points);
 
@@ -362,7 +412,7 @@ export function PointsBoard({
               view === "kanban" ? styles.viewBtnActive : ""
             }`}
             aria-pressed={view === "kanban"}
-            onClick={() => setView("kanban")}
+            onClick={() => changeView("kanban")}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
               <rect x="3" y="3" width="7" height="18" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
@@ -376,7 +426,7 @@ export function PointsBoard({
               view === "lista" ? styles.viewBtnActive : ""
             }`}
             aria-pressed={view === "lista"}
-            onClick={() => setView("lista")}
+            onClick={() => changeView("lista")}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
               <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -488,10 +538,19 @@ export function PointsBoard({
           {visiblePoints.map((point) => {
             const editable = canEditPoint(point);
             const meta = POINT_STATUS_META[point.status];
-            const updatedBy =
-              point.updatedByDisplayName ?? point.updatedBy?.split("@")[0];
+            const audit = pointAuditLine(point);
             return (
-              <div key={point.id} className={styles.listRow}>
+              <div
+                key={point.id}
+                className={styles.listRow}
+                // Atalho de mouse: clicar na linha (fora dos controles) abre
+                // o detalhe, como no Kanban. O controle acessível é o título.
+                onClick={(e: MouseEvent<HTMLDivElement>) => {
+                  if (shouldOpenFromClick(e.target, e.currentTarget)) {
+                    openPoint(point.id);
+                  }
+                }}
+              >
                 <span className={styles.listNum}>
                   {String(numberOf.get(point.id) ?? 0).padStart(2, "0")}
                 </span>
@@ -500,19 +559,23 @@ export function PointsBoard({
                     {point.isDefault && (
                       <span className={styles.listChecklistTag}>Checklist FG</span>
                     )}
-                    {point.title}
+                    <button
+                      type="button"
+                      className={styles.listTitleBtn}
+                      onClick={() => openPoint(point.id)}
+                      aria-haspopup="dialog"
+                    >
+                      {point.title}
+                    </button>
                   </span>
                   {point.subtitle && (
-                    <span className={styles.listDesc}>{point.subtitle}</span>
+                    <span className={styles.listDesc}>
+                      <LinkifiedText text={point.subtitle} />
+                    </span>
                   )}
                 </div>
-                <span>
-                  <Pill
-                    label={point.category}
-                    color="var(--fg-vermelho)"
-                    weak="var(--bordo-weak)"
-                    dot={false}
-                  />
+                <span className={styles.listCategory} title={point.category}>
+                  {point.category}
                 </span>
                 {isFG && (
                   <span>
@@ -533,9 +596,20 @@ export function PointsBoard({
                     <Pill label={meta.label} color={meta.color} weak={meta.weak} />
                   )}
                 </span>
-                <span className={styles.listWhen}>
-                  {updatedBy ? `${updatedBy} · ${whenFmt.format(new Date(point.updatedAt))}` : "—"}
-                </span>
+                {audit ? (
+                  <span
+                    className={styles.listWhen}
+                    title={`${audit.verb} ${audit.name} · ${formatDateTime(audit.at)}`}
+                  >
+                    <span className={styles.listWhenName}>{audit.name}</span>
+                    <span>
+                      {audit.verb === "Criado por" ? "Criado" : "Atualizado"} ·{" "}
+                      {formatDateTime(audit.at)}
+                    </span>
+                  </span>
+                ) : (
+                  <span className={styles.listWhen}>—</span>
+                )}
                 <span className={styles.listActions}>
                   {editable && (
                     <button
@@ -583,7 +657,7 @@ export function PointsBoard({
       )}
 
       {(() => {
-        const open = openId ? points.find((p) => p.id === openId) : null;
+        const open = openPointData;
         if (!open) return null;
         return (
           <PointDetailModal

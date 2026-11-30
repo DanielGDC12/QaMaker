@@ -2,13 +2,8 @@ import Link from "next/link";
 import { ProgressBar, Pill } from "@/components/ui";
 import { deriveProjectStatus, PROJECT_STATUS_META } from "@/lib/constants";
 import type { ProjectWithProgress } from "@/lib/db/queries";
+import { formatDateLong } from "@/lib/format-date";
 import styles from "./ProjectRow.module.css";
-
-const dateFmt = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-});
 
 export function ProjectRow({ project }: { project: ProjectWithProgress }) {
   const status = deriveProjectStatus(project.pct);
@@ -20,7 +15,7 @@ export function ProjectRow({ project }: { project: ProjectWithProgress }) {
       <div className={styles.info}>
         <span className={styles.name}>{project.name}</span>
         <span className={styles.meta}>
-          {count} · criado em {dateFmt.format(new Date(project.createdAt))}
+          {count} · criado em {formatDateLong(project.createdAt)}
           {project.responsibleName ? ` · ${project.responsibleName}` : ""}
         </span>
       </div>

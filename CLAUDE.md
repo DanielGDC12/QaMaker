@@ -79,6 +79,34 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   `head()`. Sem coluna nova: quem exibe o "print" decide `<img>` vs `<video>`
   por `isVideoUrl` (`ImageSlot`, `ImageZoomModal`, `PointDetailModal`). GIF
   anima no `<img>`. O upload do dashboard (`lib/image.ts`) continua só imagem.
+- **Datas sempre via `lib/format-date.ts`** (fuso fixo `America/Sao_Paulo`,
+  strings montadas das partes numéricas). Nunca `Intl.DateTimeFormat`/
+  `toLocale*` sem `timeZone` em componente: o servidor (Vercel) roda em UTC e
+  o navegador em BRT → erro de hidratação #418. Tempo relativo é a função
+  pura `formatRelativeTime(d, now)`; no componente o `now` vem de `useNow()`
+  (`lib/use-now.ts`, `null` no SSR/hidratação → mostra data absoluta).
+  Nunca `Date.now()` no render.
+- **Trilha "Atualizado por"**: criar ponto **não** grava `updated_by` (fica
+  nulo até a 1ª alteração). `getProjectPoints` devolve `wasUpdated` (pontos
+  legados do checklist com `updated_at` = `projects.created_at` contam como
+  não alterados) e nomes resolvidos (`users.name` / `share.displayName`);
+  a exibição sai de `pointAuditLine` (`lib/point-audit.ts`): alterado →
+  "Atualizado por", avulso intocado → "Criado por", checklist intocado → nada.
+- **Estado do board na URL**: `?view=lista` (+ localStorage) e `?ponto=<id>`
+  (abre o modal; ignorado se o ponto não está na lista do ator). Atualização
+  via `window.history.replaceState` (`components/points/url-state.ts`), não
+  `router.replace` — este refaria o render do servidor (consultas) a cada
+  abrir/fechar de modal.
+- **Card/linha de ponto**: o controle que abre o detalhe é o botão do título;
+  o clique no corpo é só atalho de mouse (`shouldOpenFromClick` ignora
+  controles internos). Não volte a pôr `role="button"`/`tabIndex` no
+  `<article>` (interativos aninhados).
+- **Excluir projeto** fica no menu "⋯" (`ProjectMenu`) e exige digitar o nome;
+  `deleteProjectAction(projectId, typedName)` reconfere no servidor
+  (`confirmsProjectName`).
+- **Seletor de responsável** esconde contas que não são pessoas
+  (`HIDDEN_USER_EMAILS` em `lib/hidden-users.ts`, ex.: "Smoke Test" do setup
+  inicial) — elas continuam no banco.
 
 ## Comandos
 - `npm run dev` · `npm run build` · `npm test` (vitest)

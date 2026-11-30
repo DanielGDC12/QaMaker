@@ -2,10 +2,14 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui";
+import { LinkifiedText } from "@/components/ui/LinkifiedText";
 import { StatusDropdown } from "./StatusDropdown";
 import { FigmaCheckbox } from "./FigmaCheckbox";
 import { CATEGORIES, POINT_STATUS_META, type PointStatus } from "@/lib/constants";
 import { isVideoUrl } from "@/lib/media";
+import { formatDateTime, formatRelativeTime } from "@/lib/format-date";
+import { pointAuditLine } from "@/lib/point-audit";
+import { useNow } from "@/lib/use-now";
 import { POINT_TITLE_MAX, type PointDetailsInput } from "@/lib/point-details";
 import type { ProjectPointWithActor, PointCommentView } from "@/lib/db/queries";
 import {
@@ -15,26 +19,6 @@ import {
   type PointDetailsState,
 } from "@/app/projetos/[id]/actions";
 import styles from "./PointDetailModal.module.css";
-
-const whenFmt = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit",
-  month: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-const rtf = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
-/** Tempo relativo curto (ex.: "há 3 horas"); cai para data absoluta se antigo. */
-function relTime(d: Date | string): string {
-  const date = new Date(d);
-  const diffSec = Math.round((date.getTime() - Date.now()) / 1000);
-  const abs = Math.abs(diffSec);
-  if (abs < 60) return "agora";
-  if (abs < 3600) return rtf.format(Math.round(diffSec / 60), "minute");
-  if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), "hour");
-  if (abs < 604800) return rtf.format(Math.round(diffSec / 86400), "day");
-  return whenFmt.format(date);
-}
 
 /** Valores atuais do ponto como rascunho do formulário de edição. */
 function toDraft(p: ProjectPointWithActor): PointDetailsInput {
@@ -92,6 +76,9 @@ export function PointDetailModal({
   const [editError, setEditError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   const titleRef = useRef<HTMLInputElement>(null);
+  // "Agora" para o tempo relativo dos comentários: null no SSR/hidratação
+  // (o modal pode vir aberto do servidor via ?ponto=) → data absoluta.
+  const now = useNow();
 
   // Esc: no formulário, descarta a edição; fora dele, fecha o modal.
   useEffect(() => {
@@ -220,8 +207,7 @@ export function PointDetailModal({
 
   const meta = POINT_STATUS_META[point.status];
   const showQaCliente = viewerType === "fg" && point.createdByIsExternal;
-  const updatedBy =
-    point.updatedByDisplayName ?? point.updatedBy?.split("@")[0];
+  const audit = pointAuditLine(point);
   // Ponto legado com página fora da lista atual: mantém a opção dele no select.
   const categoryOptions: readonly string[] = (
     CATEGORIES as readonly string[]
@@ -404,15 +390,19 @@ export function PointDetailModal({
           <>
             <h2 className={styles.title}>{point.title}</h2>
             <p className={styles.desc}>
-              {point.subtitle?.trim() ? point.subtitle : "Sem descrição."}
+              {point.subtitle?.trim() ? (
+                <LinkifiedText text={point.subtitle} />
+              ) : (
+                "Sem descrição."
+              )}
             </p>
           </>
         )}
 
-        {updatedBy && (
+        {audit && (
           <p className={styles.audit}>
-            Atualizado por <strong>{updatedBy}</strong> ·{" "}
-            {whenFmt.format(new Date(point.updatedAt))}
+            {audit.verb} <strong>{audit.name}</strong> ·{" "}
+            {formatDateTime(audit.at)}
           </p>
         )}
 
@@ -460,9 +450,15 @@ export function PointDetailModal({
                   <div className={styles.commentBody}>
                     <div className={styles.commentHead}>
                       <span className={styles.commentAuthor}>{c.authorName}</span>
-                      <span className={styles.commentWhen}>
-                        {relTime(c.createdAt)}
-                      </span>
+                      <time
+                        className={styles.commentWhen}
+                        dateTime={new Date(c.createdAt).toISOString()}
+                        title={formatDateTime(c.createdAt)}
+                      >
+                        {now === null
+                          ? formatDateTime(c.createdAt)
+                          : formatRelativeTime(c.createdAt, now)}
+                      </time>
                       {canDelete(c) && (
                         <button
                           type="button"
@@ -476,7 +472,9 @@ export function PointDetailModal({
                         </button>
                       )}
                     </div>
-                    <p className={styles.commentText}>{c.body}</p>
+                    <p className={styles.commentText}>
+                      <LinkifiedText text={c.body} />
+                    </p>
                   </div>
                 </li>
               ))}

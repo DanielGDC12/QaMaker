@@ -8,18 +8,13 @@ import {
   type CreateShareState,
 } from "@/app/projetos/[id]/share-actions";
 import type { ProjectShare } from "@/lib/db/schema";
+import { formatDate } from "@/lib/format-date";
 import styles from "./ShareManagementPanel.module.css";
 
 interface Props {
   projectId: string;
   shares: ProjectShare[];
 }
-
-const dateFmt = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-});
 
 export function ShareManagementPanel({ projectId, shares }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -230,7 +225,7 @@ function ShareRow({
         )}
       </div>
       <span className={styles.rowDate}>
-        {dateFmt.format(new Date(share.createdAt))}
+        {formatDate(share.createdAt)}
       </span>
       {revoked ? (
         <span className={styles.revokedPill}>Revogado</span>

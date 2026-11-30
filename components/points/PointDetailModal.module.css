@@ -150,6 +150,7 @@
   line-height: var(--lh-body);
   white-space: pre-wrap;
   text-wrap: pretty;
+  overflow-wrap: anywhere; /* URLs longas quebram em vez de vazar */
 }
 
 .audit {
@@ -318,6 +319,7 @@
   line-height: var(--lh-body);
   white-space: pre-wrap;
   text-wrap: pretty;
+  overflow-wrap: anywhere; /* URLs longas quebram em vez de vazar */
 }
 
 .commentForm {

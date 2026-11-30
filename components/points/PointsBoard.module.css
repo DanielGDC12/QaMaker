@@ -325,10 +325,12 @@
   overflow: hidden;
   box-shadow: var(--shadow-sm);
 }
+/* Coluna "Página" com 11rem: cabe "Categoria/Departamento" (a maior de
+   CATEGORIES) sem invadir a vizinha; o selo ainda corta com "…" por garantia. */
 .listHead,
 .listRow {
   display: grid;
-  grid-template-columns: 3rem 1fr 8rem 11rem 12rem 4.25rem;
+  grid-template-columns: 3rem minmax(0, 1fr) 11rem 11rem 12rem 4.25rem;
   gap: 0.75rem;
   align-items: center;
   padding: 0.875rem 1.25rem;
@@ -345,10 +347,36 @@
 /* FG ganha a coluna "Figma" (de/para) entre Página e Status. */
 .listWithFigma .listHead,
 .listWithFigma .listRow {
-  grid-template-columns: 3rem 1fr 8rem 3.5rem 11rem 12rem 4.25rem;
+  grid-template-columns: 3rem minmax(0, 1fr) 11rem 3.5rem 11rem 12rem 4.25rem;
 }
 .listRow {
   border-bottom: 1px solid var(--fg-gray-200);
+  cursor: pointer; /* clicar na linha abre o detalhe */
+  transition: background 0.14s ease;
+}
+.listRow:hover {
+  background: var(--surface-muted);
+}
+.listRow:has(.listTitleBtn:focus-visible) {
+  outline: 2px solid var(--fg-rosa);
+  outline-offset: -2px;
+}
+/* Selo da página: mesmo visual do Pill, mas preso à largura da coluna. */
+.listCategory {
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.3rem 0.75rem;
+  border-radius: var(--radius-pill);
+  background: var(--bordo-weak);
+  color: var(--fg-vermelho);
+  font-size: var(--fs-text-sm);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-snug);
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .listRow:last-child {
   border-bottom: none;
@@ -370,6 +398,24 @@
   font-weight: var(--fw-semibold);
   letter-spacing: var(--tracking-snug);
   color: var(--fg-bordo-ink);
+}
+/* Título = botão que abre o detalhe (visual de texto). */
+.listTitleBtn {
+  display: inline;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.listTitleBtn:hover,
+.listTitleBtn:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 /* Selo do checklist padrão na vista em lista (espelha o do card). */
 .listChecklistTag {
@@ -393,8 +439,19 @@
   white-space: nowrap;
 }
 .listWhen {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
   font-size: 0.75rem;
   color: var(--fg-placeholder);
+}
+.listWhenName {
+  color: var(--fg-cinza);
+  font-weight: var(--fw-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .listActions {
   display: flex;

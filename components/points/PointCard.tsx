@@ -1,15 +1,14 @@
 "use client";
 
-import {
-  useState,
-  type DragEvent,
-  type MouseEvent,
-  type KeyboardEvent,
-} from "react";
+import { useState, type DragEvent, type MouseEvent } from "react";
 import { StatusDropdown } from "./StatusDropdown";
 import { ImageSlot } from "./ImageSlot";
 import { FigmaCheckbox } from "./FigmaCheckbox";
+import { shouldOpenFromClick } from "./click-target";
+import { LinkifiedText } from "@/components/ui/LinkifiedText";
 import { POINT_STATUS_META, type PointStatus } from "@/lib/constants";
+import { formatDateTime } from "@/lib/format-date";
+import { pointAuditLine } from "@/lib/point-audit";
 import type { ProjectPointWithActor } from "@/lib/db/queries";
 import styles from "./PointCard.module.css";
 
@@ -26,7 +25,7 @@ interface Props {
   dragging?: boolean;
   onDragStart?: () => void;
   onDragEnd?: () => void;
-  /** Abre o modal de detalhe (clique no corpo do card). */
+  /** Abre o modal de detalhe (botão do título; clique no corpo é atalho). */
   onOpen?: () => void;
   /** Abre o detalhe já no formulário de edição (página/título/descrição). */
   onEdit?: () => void;
@@ -34,18 +33,6 @@ interface Props {
   /** De/para com o Figma — só passado para FG (o externo não vê o checkbox). */
   onInFigmaChange?: (inFigma: boolean) => void;
   onDelete: () => void;
-}
-
-const whenFmt = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit",
-  month: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-function formatWhen(d: Date | string) {
-  const date = typeof d === "string" ? new Date(d) : d;
-  return whenFmt.format(date);
 }
 
 export function PointCard({
@@ -77,26 +64,18 @@ export function PointCard({
     onDragStart?.();
   }
 
-  // Clique no corpo abre o detalhe; cliques em controles (data-no-drag) não.
-  function handleOpenClick(e: MouseEvent<HTMLElement>) {
-    if ((e.target as HTMLElement).closest("[data-no-drag]")) return;
-    onOpen?.();
-  }
-  function handleOpenKey(e: KeyboardEvent<HTMLElement>) {
-    if (e.target !== e.currentTarget) return;
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      onOpen?.();
-    }
+  // O controle acessível que abre o detalhe é o botão do título. O clique no
+  // corpo do card é só um atalho de mouse — controles internos têm prioridade.
+  function handleCardClick(e: MouseEvent<HTMLElement>) {
+    if (shouldOpenFromClick(e.target, e.currentTarget)) onOpen?.();
   }
 
   // Somente leitura: externo vendo um ponto que NÃO é dele.
   const readOnly = viewerType === "external" && !isOwnPoint;
   // Tag "Qa Cliente": marcador interno da FG — o externo nunca a vê.
   const showQaCliente = viewerType === "fg" && point.createdByIsExternal;
-  // Nome de exibição para a trilha de auditoria (externo → nome do share).
-  const updatedByLabel =
-    point.updatedByDisplayName ?? point.updatedBy?.split("@")[0];
+  // "Atualizado por" / "Criado por" (ou nada, no checklist intocado).
+  const audit = pointAuditLine(point);
   const statusMeta = POINT_STATUS_META[point.status];
 
   return (
@@ -104,6 +83,7 @@ export function PointCard({
       className={[
         styles.card,
         point.isDefault ? styles.checklistCard : "",
+        onOpen ? styles.clickable : "",
         canDrag ? styles.draggable : "",
         dragging ? styles.dragging : "",
       ]
@@ -112,11 +92,7 @@ export function PointCard({
       draggable={canDrag}
       onDragStart={canDrag ? handleDragStart : undefined}
       onDragEnd={canDrag ? onDragEnd : undefined}
-      onClick={onOpen ? handleOpenClick : undefined}
-      onKeyDown={onOpen ? handleOpenKey : undefined}
-      role={onOpen ? "button" : undefined}
-      tabIndex={onOpen ? 0 : undefined}
-      aria-label={onOpen ? `Abrir ponto: ${point.title}` : undefined}
+      onClick={onOpen ? handleCardClick : undefined}
     >
       <div data-no-drag className={styles.thumb}>
         <ImageSlot
@@ -218,23 +194,42 @@ export function PointCard({
             </span>
           )}
         </div>
-        <h3 className={styles.title}>{point.title}</h3>
-        {point.subtitle && <p className={styles.subtitle}>{point.subtitle}</p>}
-        {(updatedByLabel || point.commentCount > 0) && (
+        <h3 className={styles.title}>
+          {onOpen ? (
+            <button
+              type="button"
+              className={styles.titleBtn}
+              onClick={onOpen}
+              aria-haspopup="dialog"
+            >
+              {point.title}
+            </button>
+          ) : (
+            point.title
+          )}
+        </h3>
+        {point.subtitle && (
+          <p className={styles.subtitle}>
+            <LinkifiedText text={point.subtitle} />
+          </p>
+        )}
+        {(audit || point.commentCount > 0) && (
         <div className={styles.footRow}>
-          {updatedByLabel && (
-            <div className={styles.audit} title={updatedByLabel}>
+          {audit && (
+            <div className={styles.audit} title={`${audit.verb} ${audit.name}`}>
               <span className={styles.auditAvatar} aria-hidden>
-                {point.updatedByAvatarUrl ? (
+                {audit.avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={point.updatedByAvatarUrl} alt="" />
+                  <img src={audit.avatarUrl} alt="" />
                 ) : (
-                  updatedByLabel.trim().charAt(0).toUpperCase()
+                  audit.name.trim().charAt(0).toUpperCase()
                 )}
               </span>
               <span className={styles.auditText}>
-                <span className={styles.auditBy}>Atualizado por {updatedByLabel}</span>
-                <span className={styles.auditWhen}>{formatWhen(point.updatedAt)}</span>
+                <span className={styles.auditBy}>
+                  {audit.verb} {audit.name}
+                </span>
+                <span className={styles.auditWhen}>{formatDateTime(audit.at)}</span>
               </span>
             </div>
           )}

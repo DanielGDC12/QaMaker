@@ -32,6 +32,8 @@ import {
 import type { ProjectPoint } from "@/lib/db/schema";
 import { notifyResponsible } from "@/lib/slack";
 import { normalizeProjectUrl } from "@/lib/project-links";
+import { confirmsProjectName } from "@/lib/project-delete";
+import { isAssignableUser } from "@/lib/hidden-users";
 import { parsePointDetails, type PointDetailsInput } from "@/lib/point-details";
 import {
   appOriginFromHeaders,
@@ -314,7 +316,7 @@ export async function setResponsibleAction(
     await requireFGUser();
 
     const value = email.trim() || null;
-    if (value && !(await userExists(value))) {
+    if (value && (!isAssignableUser(value) || !(await userExists(value)))) {
       return { error: "Usuário inválido." };
     }
 
@@ -460,13 +462,27 @@ export async function deleteCommentAction(
   }
 }
 
+export interface DeleteProjectState {
+  error?: string;
+}
+
 /**
  * Exclui o projeto e todos os seus pontos (cascade), removendo os blobs
  * das imagens de erro. Redireciona para a lista ao final.
+ * Exige o nome do projeto digitado (o diálogo já confere; revalidamos aqui).
  * SOMENTE FG — nunca use requireProjectActor aqui.
  */
-export async function deleteProjectAction(projectId: string) {
+export async function deleteProjectAction(
+  projectId: string,
+  typedName: string
+): Promise<DeleteProjectState> {
   await requireFGUser();
+
+  const name = await getProjectName(projectId);
+  if (name === null) return { error: "Projeto não encontrado." };
+  if (!confirmsProjectName(typedName, name)) {
+    return { error: "Digite o nome do projeto exatamente como aparece." };
+  }
 
   const imageUrls = await deleteProject(projectId);
 

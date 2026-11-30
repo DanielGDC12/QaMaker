@@ -9,7 +9,7 @@ import {
 import { requireProjectActor, getFGUser, type Actor } from "@/lib/auth-guard";
 import { PointsBoard } from "@/components/points/PointsBoard";
 import { AddPointButton } from "@/components/points/AddPointButton";
-import { DeleteProjectButton } from "@/components/projects/DeleteProjectButton";
+import { ProjectMenu } from "@/components/projects/ProjectMenu";
 import { ResponsibleSelect } from "@/components/projects/ResponsibleSelect";
 import { ProjectLinks } from "@/components/projects/ProjectLinks";
 import { ShareManagementPanel } from "@/components/shares/ShareManagementPanel";
@@ -27,12 +27,26 @@ export async function generateMetadata({
   return { title: project ? `${project.name} · QA Maker` : "Projeto · QA Maker" };
 }
 
+/** Primeiro valor de um search param (pode vir repetido na URL). */
+function firstParam(value: string | string[] | undefined): string | null {
+  return (Array.isArray(value) ? value[0] : value) ?? null;
+}
+
 export default async function ProjetoDetalhePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
+  const query = await searchParams;
+  // ?view=lista|kanban e ?ponto=<id> — o board valida (ponto invisível ao
+  // ator é ignorado, pois `points` já vem filtrado por ator).
+  const rawView = firstParam(query.view);
+  const initialView =
+    rawView === "lista" || rawView === "kanban" ? rawView : null;
+  const initialPointId = firstParam(query.ponto);
 
   // Resolve o ator (FG ou externo). Sessão externa revogada/expirada no meio
   // do caminho cai aqui → mensagem de link inválido.
@@ -106,10 +120,7 @@ export default async function ProjetoDetalhePage({
           )}
           <AddPointButton projectId={project.id} showFigma={isFG} />
           {isFG && (
-            <DeleteProjectButton
-              projectId={project.id}
-              projectName={project.name}
-            />
+            <ProjectMenu projectId={project.id} projectName={project.name} />
           )}
         </div>
       </div>
@@ -127,6 +138,8 @@ export default async function ProjetoDetalhePage({
           viewerType={actor.type}
           currentShareId={actor.type === "external" ? actor.shareId : null}
           viewer={viewer}
+          initialView={initialView}
+          initialPointId={initialPointId}
         />
       )}
     </main>

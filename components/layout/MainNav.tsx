@@ -8,6 +8,8 @@ import styles from "./MainNav.module.css";
 const TABS = [
   { href: "/projetos", label: "Projetos" },
   { href: "/checklist", label: "Checklist FG" },
+  // Tokens da extensão de navegador.
+  { href: "/configuracoes", label: "Configurações" },
 ] as const;
 
 export function MainNav() {

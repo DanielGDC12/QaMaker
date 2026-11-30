@@ -1,4 +1,4 @@
-import { eq, asc, desc, sql, and, isNull } from "drizzle-orm";
+import { eq, asc, desc, sql, and, isNull, notInArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
 import {
@@ -13,6 +13,8 @@ import {
 import type { PointStatus, Category } from "@/lib/constants";
 import type { ChecklistItemInput } from "@/lib/checklist-template";
 import type { Actor } from "@/lib/auth-guard";
+import { actorDisplayName } from "@/lib/point-audit";
+import { HIDDEN_USER_EMAILS } from "@/lib/hidden-users";
 
 /* ── Usuários ─────────────────────────────────────────────── */
 export async function upsertUser(u: {
@@ -29,13 +31,17 @@ export async function upsertUser(u: {
     });
 }
 
-/** Usuários FG (para o seletor de responsável). Ordenados por nome. */
+/**
+ * Usuários FG para o seletor de responsável, ordenados por nome. Contas que
+ * não são pessoas (`HIDDEN_USER_EMAILS`, ex.: "Smoke Test") ficam de fora.
+ */
 export async function listUsers(): Promise<
   { email: string; name: string }[]
 > {
   return db
     .select({ email: users.email, name: users.name })
     .from(users)
+    .where(notInArray(users.email, [...HIDDEN_USER_EMAILS]))
     .orderBy(asc(users.name));
 }
 
@@ -163,14 +169,17 @@ export async function getProjectPoint(pointId: string) {
 }
 
 /**
- * Ponto enriquecido com o nome de exibição do autor/editor quando for um
- * ator externo (resolvido via JOIN com project_shares). Para atores FG, os
- * campos *DisplayName vêm null (a UI cai no e-mail).
+ * Ponto enriquecido com nome/avatar de quem criou e de quem alterou por
+ * último: `share.displayName` para o ator externo, `users.name` para FG (com
+ * a parte local do e-mail como último recurso) — ver `actorDisplayName`.
+ * `wasUpdated` = houve alteração depois da criação (ver lib/point-audit.ts).
  */
 export type ProjectPointWithActor = typeof projectPoints.$inferSelect & {
-  createdByDisplayName: string | null;
-  updatedByDisplayName: string | null;
+  createdByName: string | null;
+  createdByAvatarUrl: string | null;
+  updatedByName: string | null;
   updatedByAvatarUrl: string | null;
+  wasUpdated: boolean;
   commentCount: number;
 };
 
@@ -183,7 +192,12 @@ export type ProjectPointWithActor = typeof projectPoints.$inferSelect & {
  *
  * `created_by`/`updated_by` são polimórficos (e-mail FG ou share.id uuid);
  * o cast `::text` no JOIN permite casar o uuid do share sem erro de tipo
- * (e-mails simplesmente não casam com nenhum uuid → DisplayName null).
+ * (e-mails simplesmente não casam com nenhum uuid → nome do share null).
+ *
+ * `wasUpdated`: `updated_by` só é gravado em alterações (criar não conta).
+ * Pontos do checklist criados antes dessa regra têm o criador do projeto em
+ * `updated_by`, mas `updated_at` idêntico ao `created_at` do projeto (os dois
+ * inserts vão no mesmo `db.batch`) — esses também contam como não alterados.
  */
 export async function getProjectPoints(
   projectId: string,
@@ -191,6 +205,7 @@ export async function getProjectPoints(
 ): Promise<ProjectPointWithActor[]> {
   const createdByShare = alias(projectShares, "created_by_share");
   const updatedByShare = alias(projectShares, "updated_by_share");
+  const createdByUser = alias(users, "created_by_user");
   const updatedByUser = alias(users, "updated_by_user");
 
   const rows = await db
@@ -211,12 +226,17 @@ export async function getProjectPoints(
       isDefault: projectPoints.isDefault,
       inFigma: projectPoints.inFigma,
       updatedBy: projectPoints.updatedBy,
-      createdByDisplayName: createdByShare.displayName,
-      updatedByDisplayName: updatedByShare.displayName,
+      createdByShareName: createdByShare.displayName,
+      createdByUserName: createdByUser.name,
+      createdByAvatarUrl: createdByUser.avatarUrl,
+      updatedByShareName: updatedByShare.displayName,
+      updatedByUserName: updatedByUser.name,
       updatedByAvatarUrl: updatedByUser.avatarUrl,
+      wasUpdated: sql<boolean>`(${projectPoints.updatedBy} is not null and not (${projectPoints.isDefault} and ${projectPoints.updatedAt} <= ${projects.createdAt}))`,
       commentCount: sql<number>`(select count(*)::int from ${pointComments} where ${pointComments.pointId} = ${projectPoints.id})`,
     })
     .from(projectPoints)
+    .innerJoin(projects, eq(projects.id, projectPoints.projectId))
     .leftJoin(
       createdByShare,
       sql`${projectPoints.createdBy} = ${createdByShare.id}::text`
@@ -225,6 +245,7 @@ export async function getProjectPoints(
       updatedByShare,
       sql`${projectPoints.updatedBy} = ${updatedByShare.id}::text`
     )
+    .leftJoin(createdByUser, eq(projectPoints.createdBy, createdByUser.email))
     .leftJoin(updatedByUser, eq(projectPoints.updatedBy, updatedByUser.email))
     .where(
       actor.type === "fg"
@@ -236,10 +257,29 @@ export async function getProjectPoints(
     )
     .orderBy(asc(projectPoints.displayOrder));
 
-  // "Previsto no Figma" é marcação interna da FG: nem chega ao externo.
-  return actor.type === "fg"
-    ? rows
-    : rows.map((r) => ({ ...r, inFigma: false }));
+  return rows.map(
+    ({
+      createdByShareName,
+      createdByUserName,
+      updatedByShareName,
+      updatedByUserName,
+      ...r
+    }) => ({
+      ...r,
+      createdByName: actorDisplayName(
+        r.createdBy,
+        createdByShareName,
+        createdByUserName
+      ),
+      updatedByName: actorDisplayName(
+        r.updatedBy,
+        updatedByShareName,
+        updatedByUserName
+      ),
+      // "Previsto no Figma" é marcação interna da FG: nem chega ao externo.
+      inFigma: actor.type === "fg" ? r.inFigma : false,
+    })
+  );
 }
 
 /* ── Criar projeto já com o checklist padrão ───────────────
@@ -284,7 +324,8 @@ export async function createProject(
         createdByIsExternal: false,
         // Marca a origem: estes são os únicos pontos da coluna "Checklist FG".
         isDefault: true,
-        updatedBy: createdBy,
+        // updated_by fica nulo: criar não é alterar ("Atualizado por" só
+        // aparece depois de uma mudança real — ver lib/point-audit.ts).
       }))
     ),
   ]);
@@ -350,7 +391,7 @@ export async function addProjectPoint(
       ...data,
       createdBy: author.id,
       createdByIsExternal: author.isExternal,
-      updatedBy: author.id,
+      // updated_by nulo até a 1ª alteração ("Criado por" na UI).
     })
     .returning();
   return row;
@@ -561,7 +602,7 @@ export async function createExtensionCard(
       createdBy,
       createdByIsExternal: false,
       createdViaExtension: true,
-      updatedBy: createdBy,
+      // updated_by nulo até a 1ª alteração ("Criado por" na UI).
     })
     .returning();
   return row;
