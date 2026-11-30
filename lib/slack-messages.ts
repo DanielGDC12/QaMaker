@@ -51,11 +51,27 @@ interface Base {
   actorName: string;
 }
 
-/** Status de um ponto mudou para "feito" ou "nao_possivel". */
+/**
+ * Status de um ponto mudou para "aguardando_validacao" (o atendimento precisa
+ * validar e mover para Feito) ou para um status de conclusão.
+ */
 export function pointStatusChangedMessage(
   p: Base & { pointTitle: string; status: PointStatus }
 ): SlackMessage {
   const statusLabel = POINT_STATUS_META[p.status].label;
+  if (p.status === "aguardando_validacao") {
+    return {
+      text: `“${p.pointTitle}” aguarda validação em ${p.projectName}`,
+      blocks: [
+        section(
+          `*${p.projectName}* — aguardando validação\n` +
+            `“${p.pointTitle}” → *${statusLabel}*\n` +
+            `_por ${p.actorName}_ · valide e mova para *Feito*`
+        ),
+        ...linkBlock(p.origin, p.projectId),
+      ],
+    };
+  }
   const text = `“${p.pointTitle}” agora está *${statusLabel}* em ${p.projectName}`;
   return {
     text,

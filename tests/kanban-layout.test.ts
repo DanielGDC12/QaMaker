@@ -5,6 +5,7 @@ import {
   EMPTY_COLUMN_MIN,
 } from "@/components/points/board-layout";
 import {
+  BOARD_COLUMN_ORDER,
   CHECKLIST_COLUMN,
   SELECTABLE_STATUSES,
   boardColumnOf,
@@ -23,14 +24,16 @@ describe("boardGridTemplate (5 colunas em 1440px)", () => {
   });
 
   it("uma faixa por coluna, na ordem recebida", () => {
-    expect(boardGridTemplate([0, 1, 0, 61, 1]).split(") ")).toHaveLength(5);
+    expect(boardGridTemplate([0, 1, 0, 2, 61, 1]).split(") ")).toHaveLength(6);
   });
 
-  it("os mínimos das 5 colunas + espaços cabem na área útil de 1440px", () => {
+  it("as 6 colunas com cards + espaços cabem na área útil de 1440px", () => {
     // Área útil do board em 1440px: container 1400px − 2×2rem de padding.
     const available = 1400 - 2 * 2 * REM;
-    const gaps = 4 * 0.875 * REM;
-    expect(5 * remOf(COLUMN_MIN) + gaps).toBeLessThanOrEqual(available);
+    const columns = BOARD_COLUMN_ORDER.length;
+    expect(columns).toBe(6);
+    const gaps = (columns - 1) * 0.875 * REM;
+    expect(columns * remOf(COLUMN_MIN) + gaps).toBeLessThanOrEqual(available);
   });
 });
 
@@ -42,10 +45,33 @@ describe("statusMenuOptions (dropdown de status)", () => {
   });
 
   it("fora de pendente oferece 'Voltar para pendente' por último", () => {
-    for (const s of ["feito", "iniciado", "nao_possivel"] as const) {
+    for (const s of ["feito", "iniciado", "aguardando_validacao", "nao_possivel"] as const) {
       const opts = statusMenuOptions(s);
-      expect(opts.at(-1)).toEqual({ value: "pendente", label: "Voltar para pendente" });
+      expect(opts.at(-1)).toEqual({
+        value: "pendente",
+        label: "Voltar para pendente",
+        disabled: false,
+      });
       expect(opts).toHaveLength(SELECTABLE_STATUSES.length + 1);
+    }
+  });
+
+  it("ordem do fluxo: Iniciado → Aguardando validação → Feito → Não possível", () => {
+    expect(statusMenuOptions("iniciado").map((o) => o.value).slice(0, 4)).toEqual([
+      "iniciado",
+      "aguardando_validacao",
+      "feito",
+      "nao_possivel",
+    ]);
+  });
+
+  it("Feito só fica habilitado em Aguardando validação (ou se já é Feito)", () => {
+    const feito = (s: Parameters<typeof statusMenuOptions>[0]) =>
+      statusMenuOptions(s).find((o) => o.value === "feito")!;
+    expect(feito("aguardando_validacao")).toMatchObject({ disabled: false, label: "Feito" });
+    expect(feito("feito").disabled).toBe(false); // valor atual continua exibível
+    for (const s of ["pendente", "iniciado", "nao_possivel"] as const) {
+      expect(feito(s)).toMatchObject({ disabled: true, label: "Feito (após validação)" });
     }
   });
 

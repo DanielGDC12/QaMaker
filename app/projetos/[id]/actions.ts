@@ -22,7 +22,7 @@ import {
   addPointComment,
   getPointComment,
   deletePointComment,
-  setProjectResponsible,
+  setProjectRole,
   setProjectLinks,
   userExists,
   getProjectProgress,
@@ -30,7 +30,12 @@ import {
   type PointCommentView,
 } from "@/lib/db/queries";
 import type { ProjectPoint } from "@/lib/db/schema";
-import { notifyResponsible } from "@/lib/slack";
+import { notifyProjectTeam } from "@/lib/slack";
+import {
+  isProjectRole,
+  PROJECT_ROLE_META,
+  type ProjectRole,
+} from "@/lib/project-roles";
 import { normalizeProjectUrl } from "@/lib/project-links";
 import { confirmsProjectName } from "@/lib/project-delete";
 import { isAssignableUser } from "@/lib/hidden-users";
@@ -45,6 +50,8 @@ import {
   POINT_STATUSES,
   DONE_STATUSES,
   CATEGORIES,
+  canSetStatus,
+  FEITO_REQUIRES_VALIDATION_MESSAGE,
   type PointStatus,
   type Category,
 } from "@/lib/constants";
@@ -132,11 +139,11 @@ export async function addPoint(
     { id: actorId(actor), isExternal: actor.type === "external" }
   );
 
-  // Notifica o responsável (best-effort, após a resposta).
+  // Notifica Dev e Atendimento (best-effort, após a resposta).
   const origin = appOriginFromHeaders(await headers());
   const projectName = (await getProjectName(projectId)) ?? "Projeto";
   after(() =>
-    notifyResponsible(
+    notifyProjectTeam(
       projectId,
       newPointMessage({
         origin,
@@ -172,35 +179,49 @@ export async function deletePoint(projectId: string, pointId: string) {
   revalidatePath(`/projetos/${projectId}`);
 }
 
-/** Altera o status de um ponto. Registra updated_by (trilha de auditoria). */
+export type PointStatusState = { ok: true } | { error: string };
+
+/**
+ * Altera o status de um ponto. Registra updated_by (trilha de auditoria).
+ * Aplica a regra de fluxo (`canSetStatus`: Feito só a partir de Aguardando
+ * validação) também aqui — o board já bloqueia, isto cobre corrida/forja.
+ * Devolve `{ error }` legível (erro lançado em action chega genérico ao
+ * cliente em produção).
+ */
 export async function updatePointStatus(
   projectId: string,
   pointId: string,
   status: PointStatus
-) {
+): Promise<PointStatusState> {
   const actor = await requireProjectActor(projectId);
   if (!POINT_STATUSES.includes(status)) {
-    throw new Error("Status inválido.");
+    return { error: "Status inválido." };
   }
 
   const point = await getProjectPoint(pointId);
   assertCanMutate(actor, point, projectId);
 
   const previousStatus = point.status;
+  if (!canSetStatus(previousStatus, status)) {
+    return { error: FEITO_REQUIRES_VALIDATION_MESSAGE };
+  }
   await updateProjectPoint(pointId, { status }, actorId(actor));
 
-  // Notificação (best-effort). Só interessa quando o status VIRA "feito" ou
-  // "nao_possivel" (não notificamos transições para "iniciado"/"pendente").
+  // Notificação (best-effort) ao Dev e ao Atendimento quando o status VIRA
+  // "aguardando_validacao" (o atendimento precisa validar) ou um status de
+  // conclusão (não notificamos "iniciado"/"pendente").
   const wasCountable = DONE_STATUSES.includes(previousStatus);
   const isCountable = DONE_STATUSES.includes(status);
-  if (status !== previousStatus && isCountable) {
+  const notifies = isCountable || status === "aguardando_validacao";
+  if (status !== previousStatus && notifies) {
     const origin = appOriginFromHeaders(await headers());
     const projectName = (await getProjectName(projectId)) ?? "Projeto";
     const skipEmail = actorEmail(actor);
 
     // Este ponto acabou de virar contável e completou o projeto? → conclusão.
     const { total, done } = await getProjectProgress(projectId);
-    const justCompleted = !wasCountable && total > 0 && done === total;
+    const justCompleted =
+      isCountable && !wasCountable && total > 0 && done === total;
 
     const message = justCompleted
       ? projectCompletedMessage({
@@ -218,10 +239,11 @@ export async function updatePointStatus(
           status,
         });
 
-    after(() => notifyResponsible(projectId, message, { skipEmail }));
+    after(() => notifyProjectTeam(projectId, message, { skipEmail }));
   }
 
   revalidatePath(`/projetos/${projectId}`);
+  return { ok: true };
 }
 
 export type PointDetailsState = { ok: true } | { error: string };
@@ -298,34 +320,39 @@ export async function setPointImage(
   revalidatePath(`/projetos/${projectId}`);
 }
 
-export interface ResponsibleState {
+export interface ProjectRoleState {
   error?: string;
   ok?: boolean;
 }
 
 /**
- * Define ou remove o responsável pelo projeto. String vazia/"" desatribui.
- * SOMENTE FG — nunca use requireProjectActor aqui. Valida que o e-mail é de um
- * usuário FG existente (o seletor só oferece esses, mas revalidamos no servidor).
+ * Define ou remove o Dev ou o Atendimento do projeto. String vazia desatribui.
+ * SOMENTE FG — nunca use requireProjectActor aqui. Valida o papel e que o
+ * e-mail é de um usuário FG existente (o seletor só oferece esses, mas
+ * revalidamos no servidor).
  */
-export async function setResponsibleAction(
+export async function setProjectRoleAction(
   projectId: string,
+  role: ProjectRole,
   email: string
-): Promise<ResponsibleState> {
+): Promise<ProjectRoleState> {
   try {
     await requireFGUser();
+    if (!isProjectRole(role)) return { error: "Papel inválido." };
 
     const value = email.trim() || null;
     if (value && (!isAssignableUser(value) || !(await userExists(value)))) {
       return { error: "Usuário inválido." };
     }
 
-    await setProjectResponsible(projectId, value);
+    await setProjectRole(projectId, role, value);
     revalidatePath(`/projetos/${projectId}`);
     revalidatePath("/projetos");
     return { ok: true };
   } catch {
-    return { error: "Não foi possível definir o responsável." };
+    return {
+      error: `Não foi possível definir o ${PROJECT_ROLE_META[role]?.label ?? "responsável"}.`,
+    };
   }
 }
 

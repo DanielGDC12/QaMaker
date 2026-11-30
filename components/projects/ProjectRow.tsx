@@ -16,7 +16,8 @@ export function ProjectRow({ project }: { project: ProjectWithProgress }) {
         <span className={styles.name}>{project.name}</span>
         <span className={styles.meta}>
           {count} · criado em {formatDateLong(project.createdAt)}
-          {project.responsibleName ? ` · ${project.responsibleName}` : ""}
+          {project.devName ? ` · Dev: ${project.devName}` : ""}
+          {project.atendimentoName ? ` · Atendimento: ${project.atendimentoName}` : ""}
         </span>
       </div>
       <div className={styles.progress}>

@@ -37,19 +37,41 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   (gravado só pelo `createProject`; ponto criado à mão nasce `false`) e ficam
   retidos numa coluna própria enquanto não forem auditados — só `feito`/
   `nao_possivel` (`DONE_STATUSES`) os movem para a coluna do status;
-  `iniciado` muda apenas o pill. Ponto avulso nunca entra nessa coluna;
-  soltar um ponto do checklist de volta nela reabre como `pendente`. Fonte
-  única: `boardColumnOf`/`statusForDrop` em `lib/constants.ts` — é regra de
-  layout do board, não de servidor. O dropdown (`statusMenuOptions`) oferece
-  Feito/Iniciado/Não possível e, fora de `pendente`, "Voltar para pendente";
-  a coluna resultante sai de `boardColumnOf` (checklist volta para a coluna
-  Checklist FG, avulso para Pendente). Pelo dropdown um ponto do checklist
-  pode ir a `iniciado` (só o pill muda) — o arraste não permite.
+  `iniciado` e `aguardando_validacao` mudam apenas o pill. Ponto avulso nunca
+  entra nessa coluna; soltar um ponto do checklist de volta nela reabre como
+  `pendente`. Fonte única: `boardColumnOf`/`statusForDrop` em
+  `lib/constants.ts`. O dropdown (`statusMenuOptions`) oferece, na ordem do
+  fluxo, Iniciado/Aguardando validação/Feito/Não possível e, fora de
+  `pendente`, "Voltar para pendente"; a coluna resultante sai de
+  `boardColumnOf`. Pelo dropdown um ponto do checklist pode ir a `iniciado`
+  ou `aguardando_validacao` (só o pill muda) — o arraste não permite.
+- **Fluxo de validação (obrigatório)**: Pendente → Iniciado (dev) →
+  Aguardando validação → Feito (atendimento valida). `canSetStatus` em
+  `lib/constants.ts` é a fonte única: Feito **só** a partir de
+  `aguardando_validacao` — aplicado no arraste (`statusForDrop`), no dropdown
+  (opção desabilitada) e no servidor (`updatePointStatus` devolve `{ error }`).
+  Voltar etapas e "Não possível" são livres. `aguardando_validacao` **não**
+  conta no progresso (não está em `DONE_STATUSES`). O valor foi adicionado ao
+  enum `point_status` pela migração 0010 (só `ADD VALUE`, no fim do enum).
+- **Responsáveis: Dev + Atendimento** (`lib/project-roles.ts`). `projects`
+  tem `devEmail` — mapeado na coluna legada `responsible_email` (o antigo
+  "Responsável" único virou o Dev; sem rename de propósito) — e
+  `atendimentoEmail` (`atendimento_email`, migração 0010). Dois
+  `ProjectRoleSelect` no cabeçalho do projeto, `setProjectRoleAction`
+  (FG-only). O Slack (`notifyProjectTeam`) avisa os dois — sem repetir a
+  mesma pessoa e sem avisar quem fez a ação (`notificationRecipients`) — em:
+  ponto novo, entrada em Aguardando validação, Feito/Não possível e projeto
+  concluído.
 - **Layout do Kanban** (`PointsBoard.module.css` + `board-layout.ts`): grid de
-  5 colunas que cabe em 1440px (coluna vazia compacta). As colunas crescem
+  6 colunas que cabe em 1440px (coluna vazia compacta). As colunas crescem
   com a página (sem scroll interno) e o cabeçalho é `sticky` — por isso o
   `.board` não pode ter `overflow` (viraria o contêiner de rolagem e o
-  sticky pararia), exceto no fallback < 1240px.
+  sticky pararia), exceto no fallback < 1350px.
+- **Selects**: cada `<select>` estiliza a própria caixa no CSS Module com
+  `appearance: var(--select-appearance)`; `app/globals.css` liga o select
+  customizável (`base-select`) onde o navegador suporta, estilizando a lista
+  aberta no padrão FG, e força a cor das `<option>` (não herdam a cor do
+  status). Novo select: use o token, não `appearance: none`.
 - **Print do ponto**: estado e upload ficam no `PointsBoard` (ação otimista
   `image`), para card e modal mostrarem a mesma mídia. Anexar: botão 📎 no
   card, soltar arquivo em qualquer parte do card, ou Ctrl+V no detalhe e no
@@ -118,7 +140,7 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
 - **Excluir projeto** fica no menu "⋯" (`ProjectMenu`) e exige digitar o nome;
   `deleteProjectAction(projectId, typedName)` reconfere no servidor
   (`confirmsProjectName`).
-- **Seletor de responsável** esconde contas que não são pessoas
+- **Seletores de Dev/Atendimento** escondem contas que não são pessoas
   (`HIDDEN_USER_EMAILS` em `lib/hidden-users.ts`, ex.: "Smoke Test" do setup
   inicial) — elas continuam no banco.
 

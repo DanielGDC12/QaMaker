@@ -7,7 +7,7 @@ import { validateImageFile } from "@/lib/image";
 import { extensionMediaPrefix, validateMedia } from "@/lib/media";
 import { CATEGORIES, type Category } from "@/lib/constants";
 import { getProject, createExtensionCard } from "@/lib/db/queries";
-import { notifyResponsible } from "@/lib/slack";
+import { notifyProjectTeam } from "@/lib/slack";
 import { appOriginFromHeaders, newPointMessage } from "@/lib/slack-messages";
 
 export const runtime = "nodejs";
@@ -104,11 +104,11 @@ export async function POST(request: Request) {
       caller.email
     );
 
-    // Notifica o responsável (best-effort, após a resposta). O autor via
+    // Notifica Dev e Atendimento (best-effort, após a resposta). O autor via
     // extensão é sempre FG → skipEmail evita DM sobre a própria adição.
     const origin = appOriginFromHeaders(request.headers);
     after(() =>
-      notifyResponsible(
+      notifyProjectTeam(
         projectId,
         newPointMessage({
           origin,

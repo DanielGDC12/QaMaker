@@ -205,7 +205,7 @@
 }
 /* Abaixo da soma das larguras mínimas, volta a rolar na horizontal (o
    cabeçalho fixo deixa de valer só nesse caso). */
-@media (max-width: 1240px) {
+@media (max-width: 1349px) {
   .board {
     overflow-x: auto;
   }
@@ -288,11 +288,10 @@
   border-radius: 50%;
   flex-shrink: 0;
 }
+/* Pode quebrar em 2 linhas ("Aguardando validação" em coluna compacta). */
 .columnLabel {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.2;
   font-size: 0.875rem;
   font-weight: var(--fw-bold);
   letter-spacing: var(--tracking-snug);

@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users, projects } from "@/lib/db/schema";
+import { notificationRecipients } from "@/lib/project-roles";
 
 /**
  * Integração com o Slack via Bot Token (chat.postMessage em DM).
@@ -152,32 +153,37 @@ export async function resolveSlackId(email: string): Promise<string | null> {
 }
 
 /**
- * Notifica o responsável por um projeto via DM no Slack.
- * - No-op silencioso se o projeto não tem responsável.
- * - `opts.skipEmail`: não notifica quando o responsável é a própria pessoa que
- *   disparou a ação (evita DM sobre a própria alteração).
- * NUNCA lança — projetada para rodar em `after()`.
+ * Notifica os responsáveis do projeto (Dev e Atendimento) via DM no Slack.
+ * - No-op silencioso se o projeto não tem nenhum dos dois.
+ * - A mesma pessoa nos dois papéis recebe uma DM só.
+ * - `opts.skipEmail`: não notifica quem disparou a ação (evita DM sobre a
+ *   própria alteração). Regras em `notificationRecipients`.
+ * NUNCA lança — projetada para rodar em `after()`. A falha de um envio não
+ * impede o outro.
  */
-export async function notifyResponsible(
+export async function notifyProjectTeam(
   projectId: string,
   message: SlackMessage,
   opts?: { skipEmail?: string | null }
 ): Promise<void> {
   try {
-    const [project] = await db
-      .select({ responsibleEmail: projects.responsibleEmail })
+    const [team] = await db
+      .select({
+        devEmail: projects.devEmail,
+        atendimentoEmail: projects.atendimentoEmail,
+      })
       .from(projects)
       .where(eq(projects.id, projectId));
+    if (!team) return;
 
-    const responsible = project?.responsibleEmail;
-    if (!responsible) return; // sem responsável → nada a fazer
-    if (opts?.skipEmail && responsible === opts.skipEmail) return; // não notificar a si mesmo
-
-    const slackId = await resolveSlackId(responsible);
-    if (!slackId) return;
-
-    await postDM(slackId, message);
+    const recipients = notificationRecipients(team, opts?.skipEmail);
+    await Promise.all(
+      recipients.map(async (email) => {
+        const slackId = await resolveSlackId(email);
+        if (slackId) await postDM(slackId, message);
+      })
+    );
   } catch (err) {
-    console.warn(`[slack] notifyResponsible erro (${projectId})`, err);
+    console.warn(`[slack] notifyProjectTeam erro (${projectId})`, err);
   }
 }

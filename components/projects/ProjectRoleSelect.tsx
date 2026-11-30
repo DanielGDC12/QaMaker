@@ -2,22 +2,27 @@
 
 import { useState, useTransition } from "react";
 import { Toast } from "@/components/ui/Toast";
-import { setResponsibleAction } from "@/app/projetos/[id]/actions";
-import styles from "./ResponsibleSelect.module.css";
+import { setProjectRoleAction } from "@/app/projetos/[id]/actions";
+import { PROJECT_ROLE_META, type ProjectRole } from "@/lib/project-roles";
+import styles from "./ProjectRoleSelect.module.css";
 
 interface Props {
   projectId: string;
-  /** E-mail do responsável atual (null = sem responsável). */
+  /** Qual responsável este seletor define: Dev ou Atendimento. */
+  role: ProjectRole;
+  /** E-mail atual nesse papel (null = ninguém). */
   value: string | null;
   /** Usuários FG disponíveis para atribuição. */
   users: { email: string; name: string }[];
 }
 
 /**
- * Seletor de responsável pelo projeto (FG-only — só renderizado para FG).
+ * Seletor de um responsável do projeto (Dev ou Atendimento). FG-only — só
+ * renderizado para FG. Os dois responsáveis recebem os avisos do Slack.
  * Atualiza otimisticamente e reverte se a action falhar.
  */
-export function ResponsibleSelect({ projectId, value, users }: Props) {
+export function ProjectRoleSelect({ projectId, role, value, users }: Props) {
+  const meta = PROJECT_ROLE_META[role];
   const [current, setCurrent] = useState(value ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -26,7 +31,7 @@ export function ResponsibleSelect({ projectId, value, users }: Props) {
     const previous = current;
     setCurrent(email); // otimista
     startTransition(async () => {
-      const res = await setResponsibleAction(projectId, email);
+      const res = await setProjectRoleAction(projectId, role, email);
       if (res.error) {
         setCurrent(previous); // reverte
         setError(res.error);
@@ -36,31 +41,17 @@ export function ResponsibleSelect({ projectId, value, users }: Props) {
 
   return (
     <>
-      <div className={styles.wrap} data-pending={pending ? "" : undefined}>
-        <svg
-          className={styles.icon}
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          aria-hidden
-        >
-          <circle cx="12" cy="8" r="3.5" stroke="currentColor" strokeWidth="2" />
-          <path
-            d="M5 20c0-3.3 3.1-6 7-6s7 2.7 7 6"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-        </svg>
+      <label className={styles.wrap} data-pending={pending ? "" : undefined}>
+        <span className={styles.role}>{meta.label}</span>
         <select
           className={styles.select}
           value={current}
           disabled={pending}
-          aria-label="Responsável pelo projeto"
+          aria-label={`${meta.label} do projeto`}
+          data-empty={current ? undefined : ""}
           onChange={(e) => onChange(e.target.value)}
         >
-          <option value="">Sem responsável</option>
+          <option value="">{meta.empty}</option>
           {users.map((u) => (
             <option key={u.email} value={u.email}>
               {u.name}
@@ -83,7 +74,7 @@ export function ResponsibleSelect({ projectId, value, users }: Props) {
             strokeLinejoin="round"
           />
         </svg>
-      </div>
+      </label>
       {error && (
         <Toast message={error} variant="error" onDismiss={() => setError(null)} />
       )}

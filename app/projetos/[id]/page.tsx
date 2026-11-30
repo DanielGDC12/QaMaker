@@ -10,7 +10,7 @@ import { requireProjectActor, getFGUser, type Actor } from "@/lib/auth-guard";
 import { PointsBoard } from "@/components/points/PointsBoard";
 import { AddPointButton } from "@/components/points/AddPointButton";
 import { ProjectMenu } from "@/components/projects/ProjectMenu";
-import { ResponsibleSelect } from "@/components/projects/ResponsibleSelect";
+import { ProjectRoleSelect } from "@/components/projects/ProjectRoleSelect";
 import { ProjectLinks } from "@/components/projects/ProjectLinks";
 import { ShareManagementPanel } from "@/components/shares/ShareManagementPanel";
 import styles from "./detalhe.module.css";
@@ -109,9 +109,18 @@ export default async function ProjetoDetalhePage({
         </div>
         <div className={styles.actions}>
           {isFG && (
-            <ResponsibleSelect
+            <ProjectRoleSelect
               projectId={project.id}
-              value={project.responsibleEmail}
+              role="dev"
+              value={project.devEmail}
+              users={users}
+            />
+          )}
+          {isFG && (
+            <ProjectRoleSelect
+              projectId={project.id}
+              role="atendimento"
+              value={project.atendimentoEmail}
               users={users}
             />
           )}

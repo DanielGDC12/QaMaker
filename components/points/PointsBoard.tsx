@@ -35,6 +35,8 @@ import {
   boardColumnOf,
   boardColumnMeta,
   statusForDrop,
+  canSetStatus,
+  FEITO_REQUIRES_VALIDATION_MESSAGE,
   type BoardColumn,
   type PointStatus,
 } from "@/lib/constants";
@@ -218,11 +220,19 @@ export function PointsBoard({
 
   function changeStatus(pointId: string, status: PointStatus) {
     setError(null);
+    // Regra de fluxo também no cliente (o servidor reconfere): Feito só a
+    // partir de Aguardando validação.
+    const current = points.find((p) => p.id === pointId);
+    if (current && !canSetStatus(current.status, status)) {
+      setError(FEITO_REQUIRES_VALIDATION_MESSAGE);
+      return;
+    }
     startTransition(async () => {
       applyOptimistic({ type: "status", id: pointId, status });
       setPendingId(pointId);
       try {
-        await updatePointStatus(projectId, pointId, status);
+        const res = await updatePointStatus(projectId, pointId, status);
+        if ("error" in res) setError(res.error); // otimista reverte sozinho
       } catch {
         setError("Não foi possível salvar. Tente novamente.");
       } finally {

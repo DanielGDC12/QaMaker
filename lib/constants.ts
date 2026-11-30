@@ -4,11 +4,15 @@
  */
 
 /* ── Status de um ponto de QA ─────────────────────────────── */
+// A ordem aqui é a do enum no Postgres (novos valores entram no fim — a
+// migração só faz ADD VALUE). A ordem de exibição é SELECTABLE_STATUSES /
+// BOARD_COLUMN_ORDER.
 export const POINT_STATUSES = [
   "pendente",
   "feito",
   "iniciado",
   "nao_possivel",
+  "aguardando_validacao",
 ] as const;
 
 export type PointStatus = (typeof POINT_STATUSES)[number];
@@ -23,6 +27,11 @@ export const POINT_STATUS_META: Record<
   pendente: { label: "Pendente", color: "var(--faint)", weak: "var(--bordo-weak)" },
   feito: { label: "Feito", color: "var(--status-feito)", weak: "var(--green-weak)" },
   iniciado: { label: "Iniciado", color: "var(--status-iniciado)", weak: "var(--pink-weak)" },
+  aguardando_validacao: {
+    label: "Aguardando validação",
+    color: "var(--status-aguardando)",
+    weak: "var(--amber-weak)",
+  },
   nao_possivel: {
     label: "Não possível",
     color: "var(--status-nao-possivel)",
@@ -30,28 +39,55 @@ export const POINT_STATUS_META: Record<
   },
 };
 
-/** Opções selecionáveis no dropdown (não inclui "pendente", que é o estado inicial). */
+/**
+ * Opções do dropdown, na ordem do fluxo (não inclui "pendente", que é o
+ * estado inicial). Fluxo: Pendente → Iniciado (dev) → Aguardando validação →
+ * Feito (atendimento valida). "Não possível" vale a qualquer momento.
+ */
 export const SELECTABLE_STATUSES: readonly PointStatus[] = [
-  "feito",
   "iniciado",
+  "aguardando_validacao",
+  "feito",
   "nao_possivel",
 ];
 
 /**
- * Opções do dropdown de status a partir do status atual: os selecionáveis e,
+ * Regra de fluxo (vale no arraste, no dropdown e no servidor): "Feito" só a
+ * partir de "Aguardando validação" — o atendimento valida o que o dev
+ * entregou. Qualquer outra transição é livre (inclusive voltar etapas e ir
+ * para "Não possível"). Mudar para o próprio status é no-op, não erro.
+ */
+export function canSetStatus(from: PointStatus, to: PointStatus): boolean {
+  if (from === to) return true;
+  if (to === "feito") return from === "aguardando_validacao";
+  return true;
+}
+
+export const FEITO_REQUIRES_VALIDATION_MESSAGE =
+  "Para marcar como Feito, o ponto precisa passar por Aguardando validação.";
+
+/**
+ * Opções do dropdown de status a partir do status atual: os selecionáveis
+ * (Feito desabilitado fora de "Aguardando validação" — ver `canSetStatus`) e,
  * se o ponto já saiu de "pendente", a opção de desfazer. A coluna resultante
  * segue `boardColumnOf` — ponto do checklist que volta a "pendente" retorna à
  * coluna Checklist FG; ponto avulso, à coluna Pendente.
  */
 export function statusMenuOptions(
   current: PointStatus
-): { value: PointStatus; label: string }[] {
-  const options = SELECTABLE_STATUSES.map((s) => ({
-    value: s,
-    label: POINT_STATUS_META[s].label,
-  }));
+): { value: PointStatus; label: string; disabled: boolean }[] {
+  const options = SELECTABLE_STATUSES.map((s) => {
+    const disabled = !canSetStatus(current, s);
+    return {
+      value: s,
+      label: disabled
+        ? `${POINT_STATUS_META[s].label} (após validação)`
+        : POINT_STATUS_META[s].label,
+      disabled,
+    };
+  });
   if (current !== "pendente") {
-    options.push({ value: "pendente", label: "Voltar para pendente" });
+    options.push({ value: "pendente", label: "Voltar para pendente", disabled: false });
   }
   return options;
 }
@@ -60,8 +96,9 @@ export function statusMenuOptions(
    O board NÃO é 1:1 com o status: o checklist padrão da FG
    (`project_points.is_default`, cópia de checklist_template_items) fica retido
    numa coluna própria — "Checklist FG" — enquanto não for auditado. Só os
-   status de conclusão (DONE_STATUSES) tiram o ponto de lá; "iniciado" muda
-   apenas o pill do card. Pontos criados à mão nunca entram nessa coluna. */
+   status de conclusão (DONE_STATUSES) tiram o ponto de lá; "iniciado" e
+   "aguardando_validacao" mudam apenas o pill do card. Pontos criados à mão
+   nunca entram nessa coluna. */
 
 export const CHECKLIST_COLUMN = "checklist" as const;
 
@@ -73,6 +110,7 @@ export const BOARD_COLUMN_ORDER: readonly BoardColumn[] = [
   CHECKLIST_COLUMN,
   "pendente",
   "iniciado",
+  "aguardando_validacao",
   "feito",
   "nao_possivel",
 ];
@@ -108,7 +146,9 @@ export function boardColumnOf(point: BoardPoint): BoardColumn {
  * movimento é proibido (ou não muda nada). Regras:
  * - ponto do checklist só sai da coluna dele para "feito"/"nao_possivel";
  *   soltar de volta em "Checklist FG" reabre o ponto (volta a "pendente");
- * - ponto criado à mão nunca entra na coluna do checklist.
+ * - ponto criado à mão nunca entra na coluna do checklist;
+ * - "feito" só a partir de "aguardando_validacao" (`canSetStatus`) — vale
+ *   também para o checklist, que chega lá pelo dropdown (fica na coluna dele).
  */
 export function statusForDrop(
   point: BoardPoint,
@@ -120,6 +160,7 @@ export function statusForDrop(
     return point.isDefault ? "pendente" : null;
   }
   if (point.isDefault && !DONE_STATUSES.includes(column)) return null;
+  if (!canSetStatus(point.status, column)) return null;
 
   return column === point.status ? null : column;
 }

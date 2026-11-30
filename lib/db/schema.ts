@@ -39,9 +39,14 @@ export const projects = pgTable(
     createdBy: text("created_by")
       .notNull()
       .references(() => users.email),
-    // Responsável pelo projeto (usuário FG). Nullable: projetos podem ficar sem
-    // dono. Só e-mail FG (users.email) — o ator externo nunca é responsável.
-    responsibleEmail: text("responsible_email").references(() => users.email),
+    // Responsáveis pelo projeto (usuários FG), notificados no Slack: o Dev
+    // (implementa) e o Atendimento (valida "Aguardando validação" → Feito).
+    // Nullable: o projeto pode ficar sem um ou ambos. Só e-mail FG
+    // (users.email) — o ator externo nunca é responsável.
+    // O Dev usa a coluna legada `responsible_email` (o antigo "Responsável"
+    // único virou o Dev) — sem rename para não quebrar o banco em produção.
+    devEmail: text("responsible_email").references(() => users.email),
+    atendimentoEmail: text("atendimento_email").references(() => users.email),
     // Links de referência do projeto (FG-only — o ator externo nunca os vê).
     // Só URL http(s) normalizada por `normalizeProjectUrl`; credenciais do
     // admin ficam fora do sistema de propósito.
@@ -202,10 +207,15 @@ export const projectsRelations = relations(projects, ({ many, one }) => ({
     references: [users.email],
     relationName: "project_creator",
   }),
-  responsible: one(users, {
-    fields: [projects.responsibleEmail],
+  dev: one(users, {
+    fields: [projects.devEmail],
     references: [users.email],
-    relationName: "project_responsible",
+    relationName: "project_dev",
+  }),
+  atendimento: one(users, {
+    fields: [projects.atendimentoEmail],
+    references: [users.email],
+    relationName: "project_atendimento",
   }),
 }));
 

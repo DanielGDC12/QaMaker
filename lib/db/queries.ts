@@ -15,6 +15,7 @@ import type { ChecklistItemInput } from "@/lib/checklist-template";
 import type { Actor } from "@/lib/auth-guard";
 import { actorDisplayName } from "@/lib/point-audit";
 import { HIDDEN_USER_EMAILS } from "@/lib/hidden-users";
+import type { ProjectRole } from "@/lib/project-roles";
 
 /* ── Usuários ─────────────────────────────────────────────── */
 export async function upsertUser(u: {
@@ -51,8 +52,8 @@ export interface ProjectWithProgress {
   name: string;
   createdAt: Date;
   createdBy: string;
-  responsibleEmail: string | null;
-  responsibleName: string | null;
+  devName: string | null;
+  atendimentoName: string | null;
   total: number;
   done: number;
   pct: number;
@@ -63,7 +64,8 @@ export async function listProjectsWithProgress(): Promise<
 > {
   const doneFilter = sql<number>`count(*) filter (where ${projectPoints.status} in ('feito','nao_possivel'))`;
   const totalCount = sql<number>`count(${projectPoints.id})`;
-  const responsible = alias(users, "responsible_user");
+  const devUser = alias(users, "dev_user");
+  const atendimentoUser = alias(users, "atendimento_user");
 
   const rows = await db
     .select({
@@ -71,15 +73,16 @@ export async function listProjectsWithProgress(): Promise<
       name: projects.name,
       createdAt: projects.createdAt,
       createdBy: projects.createdBy,
-      responsibleEmail: projects.responsibleEmail,
-      responsibleName: responsible.name,
+      devName: devUser.name,
+      atendimentoName: atendimentoUser.name,
       total: totalCount,
       done: doneFilter,
     })
     .from(projects)
     .leftJoin(projectPoints, eq(projectPoints.projectId, projects.id))
-    .leftJoin(responsible, eq(projects.responsibleEmail, responsible.email))
-    .groupBy(projects.id, responsible.name)
+    .leftJoin(devUser, eq(projects.devEmail, devUser.email))
+    .leftJoin(atendimentoUser, eq(projects.atendimentoEmail, atendimentoUser.email))
+    .groupBy(projects.id, devUser.name, atendimentoUser.name)
     .orderBy(desc(projects.createdAt));
 
   return rows.map((r) => {
@@ -127,16 +130,17 @@ export async function getProject(id: string) {
 }
 
 /**
- * Define (ou remove) o responsável pelo projeto. `email` null desatribui.
- * A validação de que o e-mail existe em `users` fica na action que chama.
+ * Define (ou remove) o Dev ou o Atendimento do projeto. `email` null
+ * desatribui. A validação de que o e-mail existe em `users` fica na action.
  */
-export async function setProjectResponsible(
+export async function setProjectRole(
   projectId: string,
+  role: ProjectRole,
   email: string | null
 ) {
   await db
     .update(projects)
-    .set({ responsibleEmail: email })
+    .set(role === "dev" ? { devEmail: email } : { atendimentoEmail: email })
     .where(eq(projects.id, projectId));
 }
 

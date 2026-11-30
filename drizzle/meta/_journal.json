@@ -71,6 +71,13 @@
       "when": 1791382411203,
       "tag": "0009_fast_meggan",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796045734407,
+      "tag": "0010_fluxo_validacao_responsaveis",
+      "breakpoints": true
     }
   ]
 }

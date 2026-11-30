@@ -1,0 +1,66 @@
+/* Seletor de responsável (Dev / Atendimento) no cabeçalho do projeto:
+   mesma altura (2.5rem), raio e anel de foco dos botões e campos ao lado. */
+.wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  background: var(--surface-field);
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+.wrap:hover {
+  border-color: var(--fg-gray-400);
+}
+.wrap:focus-within {
+  border-color: var(--fg-rosa);
+  box-shadow: 0 0 0 3px var(--pink-weak);
+}
+.wrap[data-pending] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* Rótulo do papel ("DEV", "ATENDIMENTO") — pequeno, como os selos do site. */
+.role {
+  flex-shrink: 0;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-cinza);
+}
+
+.select {
+  appearance: var(--select-appearance);
+  max-width: 11rem;
+  height: 100%;
+  padding: 0 1.25rem 0 0;
+  border: none;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--fg-bordo-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+}
+/* Papel vazio: texto discreto ("Sem dev"). */
+.select[data-empty] {
+  color: var(--fg-placeholder);
+  font-weight: 500;
+}
+
+.caret {
+  position: absolute;
+  right: 0.625rem;
+  color: var(--fg-rosa);
+  pointer-events: none;
+}

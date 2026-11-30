@@ -33,9 +33,10 @@ export function StatusDropdown({ value, pending, onChange }: Props) {
             Definir status…
           </option>
         )}
-        {/* "Voltar para pendente" só aparece fora de pendente (desfazer). */}
+        {/* Feito fica desabilitado fora de "Aguardando validação" (fluxo);
+            "Voltar para pendente" só aparece fora de pendente (desfazer). */}
         {statusMenuOptions(value).map((o) => (
-          <option key={o.value} value={o.value}>
+          <option key={o.value} value={o.value} disabled={o.disabled}>
             {o.label}
           </option>
         ))}
