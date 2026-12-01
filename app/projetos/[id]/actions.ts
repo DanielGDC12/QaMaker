@@ -241,8 +241,9 @@ export type PointStatusState = { ok: true } | { error: string };
 
 /**
  * Altera o status de um ponto. Registra updated_by (trilha de auditoria).
- * Aplica a regra de fluxo (`canSetStatus`: Feito só a partir de Aguardando
- * validação) também aqui — o board já bloqueia, isto cobre corrida/forja.
+ * Aplica a regra de fluxo (`canSetStatus`: ponto avulso só vai para Feito a
+ * partir de Aguardando validação; item do Checklist FG pode ir direto)
+ * também aqui — o board já bloqueia, isto cobre corrida/forja.
  * Devolve `{ error }` legível (erro lançado em action chega genérico ao
  * cliente em produção).
  */
@@ -302,7 +303,8 @@ async function changePointStatus(
 ): Promise<PointStatusState> {
   const previousStatus = point.status;
   if (status === previousStatus) return { ok: true };
-  if (!canSetStatus(previousStatus, status)) {
+  // `point` vem do banco: isDefault é o real, não o que o cliente diz.
+  if (!canSetStatus(point, status)) {
     return { error: FEITO_REQUIRES_VALIDATION_MESSAGE };
   }
 
@@ -516,7 +518,7 @@ export interface ProjectInfoState {
 }
 
 /**
- * Salva plataforma e links do projeto (loja, Runrun, Figma, Admin — campo
+ * Salva plataforma e links do projeto (loja, tarefa, Figma, Admin — campo
  * vazio remove). SOMENTE FG — nunca use requireProjectActor aqui: o externo
  * não vê esses dados.
  */

@@ -25,13 +25,13 @@ import {
 } from "@/lib/project-filters";
 import { pointAssignedMessage } from "@/lib/slack-messages";
 
-const emptyInfo = { platform: "", storeUrl: "", runrunUrl: "", figmaUrl: "", adminUrl: "" };
+const emptyInfo = { platform: "", storeUrl: "", taskUrl: "", figmaUrl: "", adminUrl: "" };
 
 describe("parseProjectInfo (plataforma + links do projeto)", () => {
   it("tudo vazio → nulls (dados antigos continuam 'não informado')", () => {
     expect(parseProjectInfo(emptyInfo)).toEqual({
       ok: true,
-      value: { platform: null, projectType: null, storeUrl: null, runrunUrl: null, figmaUrl: null, adminUrl: null },
+      value: { platform: null, projectType: null, storeUrl: null, taskUrl: null, figmaUrl: null, adminUrl: null },
     });
   });
 
@@ -40,11 +40,11 @@ describe("parseProjectInfo (plataforma + links do projeto)", () => {
       ...emptyInfo,
       platform: "vtex_io",
       storeUrl: "loja.com.br",
-      runrunUrl: "https://runrun.it/pt-BR/tasks/123",
+      taskUrl: "https://tarefas.exemplo.com/t/123",
     });
     expect(res).toMatchObject({
       ok: true,
-      value: { platform: "vtex_io", storeUrl: "https://loja.com.br/", runrunUrl: "https://runrun.it/pt-BR/tasks/123" },
+      value: { platform: "vtex_io", storeUrl: "https://loja.com.br/", taskUrl: "https://tarefas.exemplo.com/t/123" },
     });
   });
 
@@ -56,9 +56,9 @@ describe("parseProjectInfo (plataforma + links do projeto)", () => {
   });
 
   it("erro de URL vem com o nome do campo; credenciais e javascript: não passam", () => {
-    expect(parseProjectInfo({ ...emptyInfo, runrunUrl: "javascript:alert(1)" })).toMatchObject({
+    expect(parseProjectInfo({ ...emptyInfo, taskUrl: "javascript:alert(1)" })).toMatchObject({
       ok: false,
-      error: expect.stringMatching(/^Runrun: /),
+      error: expect.stringMatching(/^Link da tarefa: /),
     });
     expect(parseProjectInfo({ ...emptyInfo, storeUrl: "https://user:senha@loja.com" })).toMatchObject({
       ok: false,

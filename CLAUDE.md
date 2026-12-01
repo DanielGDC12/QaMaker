@@ -45,11 +45,15 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   `pendente`, "Voltar para pendente"; a coluna resultante sai de
   `boardColumnOf`. Pelo dropdown um ponto do checklist pode ir a `iniciado`
   ou `aguardando_validacao` (só o pill muda) — o arraste não permite.
-- **Fluxo de validação (obrigatório)**: Pendente → Iniciado (dev) →
-  Aguardando validação → Feito (atendimento valida). `canSetStatus` em
-  `lib/constants.ts` é a fonte única: Feito **só** a partir de
-  `aguardando_validacao` — aplicado no arraste (`statusForDrop`), no dropdown
-  (opção desabilitada) e no servidor (`updatePointStatus` devolve `{ error }`).
+- **Fluxo de validação (obrigatório para ponto avulso)**: Pendente →
+  Iniciado (dev) → Aguardando validação → Feito (atendimento valida).
+  `canSetStatus(point, to)` em `lib/constants.ts` é a fonte única e recebe o
+  ponto (`{ status, isDefault }`): ponto avulso só vai para Feito a partir
+  de `aguardando_validacao`; **item do Checklist FG (`is_default`) vai
+  direto para Feito** (é verificação do auditor, não correção de dev).
+  Aplicado no arraste (`statusForDrop`), no dropdown (`statusMenuOptions` /
+  `StatusDropdown` com `isDefault`; opção desabilitada) e no servidor
+  (`changePointStatus` usa o `is_default` do banco; devolve `{ error }`).
   Voltar etapas e "Não possível" são livres. `aguardando_validacao` **não**
   conta no progresso (não está em `DONE_STATUSES`). O valor foi adicionado ao
   enum `point_status` pela migração 0010 (só `ADD VALUE`, no fim do enum).
@@ -90,16 +94,22 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   ponto novo, entrada em Aguardando validação, Feito/Não possível e projeto
   concluído.
 - **Layout do Kanban** (`PointsBoard.module.css` + `board-layout.ts`),
-  modelo Runrun: página do projeto **fluida** (100% da largura) e board com
+  colunas com rolagem própria: página do projeto **fluida** (100% da largura) e board com
   **altura fixa** (`calc(100dvh - 1.5rem)`, mínimo 28rem) e `overflow-x`
   próprio — a barra horizontal fica no rodapé do board, sempre visível. Cada
   coluna rola os próprios cards (`.columnBody` com `overflow-y`) e o
   cabeçalho fica no topo dela. Mínimo legível por coluna (14rem; vazia
   compacta; "Não se aplica" recolhida com 9rem) — se não couber, o board
-  rola, o card nunca é espremido.
+  rola, o card nunca é espremido. O título da coluna nunca quebra nem é
+  cortado: `.columnLabel` é `nowrap`, toda trilha começa em `min-content`
+  (o cabeçalho manda) e o piso de cada coluna vem de `columnMinWidth`
+  (inline); `.columnBody` tem `contain: inline-size` para os cards não
+  alargarem a coluna.
 - **Campos do projeto** (`lib/project-fields.ts`, migração 0011, FG-only):
   plataforma (texto validado em `PLATFORMS`, não enum — incluir nova não
-  precisa de migração), `store_url`, `runrun_url`, além de Figma/Admin.
+  precisa de migração), `store_url` e "Link da tarefa" (`taskUrl` no código,
+  coluna legada `runrun_url` — renomeado só no código, sem migração), além
+  de Figma/Admin.
   Todas as URLs passam por `normalizeProjectUrl`. Criação (`createProject`,
   com Dev/Atendimento) e edição (`setProjectInfoAction`) usam
   `parseProjectInfo`; o formulário é `ProjectInfoFields`.
@@ -213,7 +223,10 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   `/acesso/[token]`. Guarda só o hash (`sha256Hex`); as opções ficam fixas no
   link (`options` jsonb, lidas por `parseStoredReportOptions`). Gerar/revogar:
   `report-actions.ts` (`requireFGUser`). A versão `audience: "public"` tira
-  responsável pela correção, Figma por ponto, "Qa Cliente" e histórico.
+  responsável pela correção, Figma por ponto, "Qa Cliente", reaberturas
+  (`reopenCount` zerado) e histórico. O selo "Reaberto N×" só aparece na
+  tela do relatório da FG e tem `data-print-hide` (fora do PDF). A contagem
+  "N itens não se aplicam" sai de `excludedCountLabel` (board e relatório).
   Rotas sem login: fonte única `lib/public-paths.ts` (`isPublicPath`, usada
   pelo `proxy.ts`).
 - **`projects.completed_at`** (migração 0013): `syncProjectCompletion` grava

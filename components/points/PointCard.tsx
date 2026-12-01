@@ -350,6 +350,7 @@ export function PointCard({
         ) : (
           <StatusDropdown
             value={point.status}
+            isDefault={point.isDefault}
             pending={pending}
             onChange={onStatusChange}
           />

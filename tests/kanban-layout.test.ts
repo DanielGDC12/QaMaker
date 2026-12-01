@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   boardGridTemplate,
+  columnMinWidth,
   COLUMN_MIN,
   EMPTY_COLUMN_MIN,
 } from "@/components/points/board-layout";
@@ -10,6 +11,7 @@ import {
   SELECTABLE_STATUSES,
   boardColumnOf,
   statusMenuOptions,
+  type PointStatus,
 } from "@/lib/constants";
 import { firstClipboardImage, validateImageFile } from "@/lib/image";
 
@@ -19,12 +21,23 @@ const remOf = (v: string) => Number(v.replace("rem", "")) * REM;
 describe("boardGridTemplate (5 colunas em 1440px)", () => {
   it("coluna com cards divide o espaço; coluna vazia fica compacta", () => {
     expect(boardGridTemplate([3, 0])).toBe(
-      `minmax(${COLUMN_MIN}, 1fr) minmax(${EMPTY_COLUMN_MIN}, 0.6fr)`
+      "minmax(min-content, 1fr) minmax(min-content, 0.6fr)"
     );
+    // Piso de cada coluna (aplicado como min-width na própria coluna).
+    expect(columnMinWidth(3)).toBe(COLUMN_MIN);
+    expect(columnMinWidth(0)).toBe(EMPTY_COLUMN_MIN);
   });
 
   it("uma faixa por coluna, na ordem recebida", () => {
     expect(boardGridTemplate([0, 1, 0, 2, 61, 1]).split(") ")).toHaveLength(6);
+  });
+
+  it("título nunca quebra: toda trilha começa no tamanho do cabeçalho", () => {
+    // "Aguardando validação" + contagem de 3 dígitos passa de 14rem — a
+    // coluna cresce em vez de quebrar/cortar o título.
+    for (const t of boardGridTemplate([0, 5, { count: 2, collapsed: true }]).split(/ (?=m)/)) {
+      expect(t.startsWith("minmax(min-content") || t === "min-content").toBe(true);
+    }
   });
 
   it("coluna com cards nunca fica abaixo do mínimo legível (página fluida)", () => {
@@ -41,16 +54,19 @@ describe("boardGridTemplate (5 colunas em 1440px)", () => {
   });
 });
 
+const avulso = (status: PointStatus) => ({ status, isDefault: false });
+const checklist = (status: PointStatus) => ({ status, isDefault: true });
+
 describe("statusMenuOptions (dropdown de status)", () => {
   it("em pendente oferece só os status selecionáveis (sem 'voltar')", () => {
-    expect(statusMenuOptions("pendente").map((o) => o.value)).toEqual([
+    expect(statusMenuOptions(avulso("pendente")).map((o) => o.value)).toEqual([
       ...SELECTABLE_STATUSES,
     ]);
   });
 
   it("fora de pendente oferece 'Voltar para pendente' por último", () => {
     for (const s of ["feito", "iniciado", "aguardando_validacao", "nao_possivel"] as const) {
-      const opts = statusMenuOptions(s);
+      const opts = statusMenuOptions(avulso(s));
       expect(opts.at(-1)).toEqual({
         value: "pendente",
         label: "Voltar para pendente",
@@ -61,7 +77,7 @@ describe("statusMenuOptions (dropdown de status)", () => {
   });
 
   it("ordem do fluxo: Iniciado → Aguardando validação → Feito → Não possível", () => {
-    expect(statusMenuOptions("iniciado").map((o) => o.value).slice(0, 4)).toEqual([
+    expect(statusMenuOptions(avulso("iniciado")).map((o) => o.value).slice(0, 4)).toEqual([
       "iniciado",
       "aguardando_validacao",
       "feito",
@@ -69,13 +85,23 @@ describe("statusMenuOptions (dropdown de status)", () => {
     ]);
   });
 
-  it("Feito só fica habilitado em Aguardando validação (ou se já é Feito)", () => {
-    const feito = (s: Parameters<typeof statusMenuOptions>[0]) =>
-      statusMenuOptions(s).find((o) => o.value === "feito")!;
+  it("ponto avulso: Feito só habilitado em Aguardando validação (ou se já é Feito)", () => {
+    const feito = (s: PointStatus) =>
+      statusMenuOptions(avulso(s)).find((o) => o.value === "feito")!;
     expect(feito("aguardando_validacao")).toMatchObject({ disabled: false, label: "Feito" });
     expect(feito("feito").disabled).toBe(false); // valor atual continua exibível
     for (const s of ["pendente", "iniciado", "nao_possivel"] as const) {
       expect(feito(s)).toMatchObject({ disabled: true, label: "Feito (após validação)" });
+    }
+  });
+
+  it("item do Checklist FG: Feito habilitado em qualquer status", () => {
+    for (const s of ["pendente", "iniciado", "aguardando_validacao", "nao_possivel"] as const) {
+      expect(statusMenuOptions(checklist(s)).find((o) => o.value === "feito")).toEqual({
+        value: "feito",
+        label: "Feito",
+        disabled: false,
+      });
     }
   });
 

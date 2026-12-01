@@ -1,7 +1,7 @@
 import Image from "next/image";
 import { LinkifiedText } from "@/components/ui/LinkifiedText";
 import { DeviceBadge, PriorityBadge } from "@/components/points/TriageBadges";
-import { POINT_STATUS_META } from "@/lib/constants";
+import { excludedCountLabel, POINT_STATUS_META } from "@/lib/constants";
 import { formatDateLong, formatDateTime } from "@/lib/format-date";
 import { isVideoUrl } from "@/lib/media";
 import type { ReportData, ReportGroup, ReportPoint } from "@/lib/report";
@@ -56,7 +56,7 @@ export function ReportView({ project, data, generatedAt, audience, hideChecklist
           <span className={styles.pct}>{progress.pct}%</span>
           <span className={styles.pctLabel}>
             auditado · {progress.done} de {progress.total} pontos
-            {progress.excluded > 0 && ` (${progress.excluded} não se aplicam)`}
+            {progress.excluded > 0 && ` · ${excludedCountLabel(progress.excluded)}`}
             {hideChecklist && " · sem os itens do Checklist FG"}
           </span>
           <div className={styles.bar} aria-hidden>
@@ -158,8 +158,11 @@ function PointItem({ point: p, audience }: { point: ReportPoint; audience: "fg" 
         {audience === "fg" && p.createdByIsExternal && <span className={styles.tag}>Qa Cliente</span>}
         <PriorityBadge value={p.priority} />
         <DeviceBadge value={p.device} />
-        {p.reopenCount > 0 && (
-          <span className={styles.tag}>Reaberto {p.reopenCount}×</span>
+        {/* Dado interno: só na tela da FG — fora do link público e do PDF. */}
+        {audience === "fg" && p.reopenCount > 0 && (
+          <span className={styles.tag} data-print-hide>
+            Reaberto {p.reopenCount}×
+          </span>
         )}
         {audience === "fg" && p.assigneeName && (
           <span className={styles.assignee}>Correção: {p.assigneeName}</span>

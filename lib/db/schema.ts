@@ -55,10 +55,13 @@ export const projects = pgTable(
     adminUrl: text("admin_url"),
     // Plataforma da loja (valor de PLATFORMS em lib/project-fields.ts —
     // texto validado no app, não enum, para incluir novas sem migração),
-    // URL da loja/homologação e link da task no Runrun. FG-only, opcionais.
+    // URL da loja/homologação e link da tarefa (gestor de tarefas qualquer).
+    // FG-only, opcionais.
     platform: text("platform"),
     storeUrl: text("store_url"),
-    runrunUrl: text("runrun_url"),
+    // "Link da tarefa". A coluna mantém o nome legado `runrun_url` (era só
+    // Runrun) — renomeada só no código, sem migração.
+    taskUrl: text("runrun_url"),
     // Tipo de projeto (PROJECT_TYPES: implantação, replicação de layout,
     // migração). Com a plataforma, filtra os itens do Checklist FG copiados
     // na criação. Opcional.

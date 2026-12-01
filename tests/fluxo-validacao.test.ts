@@ -12,12 +12,21 @@ import {
 } from "@/lib/project-roles";
 import { pointStatusChangedMessage } from "@/lib/slack-messages";
 
+const avulso = (status: (typeof POINT_STATUSES)[number]) => ({ status, isDefault: false });
+const checklist = (status: (typeof POINT_STATUSES)[number]) => ({ status, isDefault: true });
+
 describe("canSetStatus (fluxo obrigatório)", () => {
-  it("Feito só a partir de Aguardando validação", () => {
+  it("ponto avulso: Feito só a partir de Aguardando validação", () => {
     for (const from of POINT_STATUSES) {
-      expect(canSetStatus(from, "feito")).toBe(
+      expect(canSetStatus(avulso(from), "feito")).toBe(
         from === "aguardando_validacao" || from === "feito"
       );
+    }
+  });
+
+  it("item do Checklist FG: vai direto para Feito de qualquer status", () => {
+    for (const from of POINT_STATUSES) {
+      expect(canSetStatus(checklist(from), "feito")).toBe(true);
     }
   });
 
@@ -25,7 +34,8 @@ describe("canSetStatus (fluxo obrigatório)", () => {
     for (const from of POINT_STATUSES) {
       for (const to of POINT_STATUSES) {
         if (to === "feito") continue;
-        expect(canSetStatus(from, to)).toBe(true);
+        expect(canSetStatus(avulso(from), to)).toBe(true);
+        expect(canSetStatus(checklist(from), to)).toBe(true);
       }
     }
   });

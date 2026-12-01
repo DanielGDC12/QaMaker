@@ -36,6 +36,7 @@ import {
   boardColumnMeta,
   statusForDrop,
   canSetStatus,
+  excludedCountLabel,
   FEITO_REQUIRES_VALIDATION_MESSAGE,
   type BoardColumn,
   type PointStatus,
@@ -67,7 +68,7 @@ import {
   type PointFilters,
 } from "@/lib/point-filters";
 import { uploadImageFile } from "./upload-image";
-import { boardGridTemplate } from "./board-layout";
+import { boardGridTemplate, columnMinWidth } from "./board-layout";
 import { CommentCount } from "./CommentCount";
 import { PointFiltersBar } from "./PointFiltersBar";
 import {
@@ -294,10 +295,10 @@ export function PointsBoard({
 
   function changeStatus(pointId: string, status: PointStatus) {
     setError(null);
-    // Regra de fluxo também no cliente (o servidor reconfere): Feito só a
-    // partir de Aguardando validação.
+    // Regra de fluxo também no cliente (o servidor reconfere): ponto avulso
+    // só vai para Feito a partir de Aguardando validação; checklist, direto.
     const current = points.find((p) => p.id === pointId);
-    if (current && !canSetStatus(current.status, status)) {
+    if (current && !canSetStatus(current, status)) {
       setError(FEITO_REQUIRES_VALIDATION_MESSAGE);
       return;
     }
@@ -535,7 +536,7 @@ export function PointsBoard({
                   title="“Não se aplica” não entra no progresso"
                 >
                   {" "}
-                  · {excluded} não se {excluded === 1 ? "aplica" : "aplicam"}
+                  · {excludedCountLabel(excluded)}
                 </span>
               )}
             </span>
@@ -721,6 +722,10 @@ export function PointsBoard({
             const isChecklist = column === CHECKLIST_COLUMN;
             const isNa = column === "nao_se_aplica";
             const collapsed = isNa && !naExpanded;
+            // Piso da coluna (a trilha é `min-content`: o cabeçalho manda).
+            const columnStyle = {
+              minWidth: columnMinWidth({ count: cards.length, collapsed }),
+            };
             const head = (
               <div className={styles.columnTop}>
                 <div className={styles.columnHead}>
@@ -753,6 +758,7 @@ export function PointsBoard({
                 <section
                   key={column}
                   className={columnClass(column, styles.column)}
+                  style={columnStyle}
                   onDragOver={(e) => onColumnDragOver(e, column)}
                   onDrop={(e) => onColumnDrop(e, column)}
                   aria-label={`${meta.label}: ${cards.length} pontos (recolhida)`}
@@ -773,6 +779,7 @@ export function PointsBoard({
               <section
                 key={column}
                 className={columnClass(column, styles.column)}
+                style={columnStyle}
                 onDragOver={(e) => onColumnDragOver(e, column)}
                 onDrop={(e) => onColumnDrop(e, column)}
                 aria-label={meta.label}
@@ -905,6 +912,7 @@ export function PointsBoard({
                   {editable ? (
                     <StatusDropdown
                       value={point.status}
+                      isDefault={point.isDefault}
                       pending={pendingId === point.id}
                       onChange={(s) => changeStatus(point.id, s)}
                     />

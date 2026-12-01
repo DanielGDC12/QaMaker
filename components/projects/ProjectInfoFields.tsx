@@ -11,14 +11,14 @@ interface Defaults {
   platform?: string | null;
   projectType?: string | null;
   storeUrl?: string | null;
-  runrunUrl?: string | null;
+  taskUrl?: string | null;
   figmaUrl?: string | null;
   adminUrl?: string | null;
 }
 
 const URL_FIELDS = [
   { name: "storeUrl", label: "URL da loja / homologação", placeholder: "https://loja.com.br" },
-  { name: "runrunUrl", label: "Task no Runrun", placeholder: "https://runrun.it/…" },
+  { name: "taskUrl", label: "Link da tarefa", placeholder: "https://…" },
   { name: "figmaUrl", label: "Figma", placeholder: "https://www.figma.com/design/…" },
   { name: "adminUrl", label: "Admin", placeholder: "https://loja.com.br/admin" },
 ] as const;

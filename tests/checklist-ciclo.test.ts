@@ -23,7 +23,11 @@ import {
   visibleEvents,
 } from "@/lib/point-events";
 import { reopenRecipient } from "@/lib/project-roles";
-import { boardGridTemplate, COLLAPSED_COLUMN_WIDTH } from "@/components/points/board-layout";
+import {
+  boardGridTemplate,
+  columnMinWidth,
+  COLLAPSED_COLUMN_WIDTH,
+} from "@/components/points/board-layout";
 import { pointReopenedMessage } from "@/lib/slack-messages";
 
 const pts = (...statuses: PointStatus[]) => statuses.map((status) => ({ status }));
@@ -86,13 +90,15 @@ describe("board com “Não se aplica”", () => {
   });
 
   it("dropdown oferece “Não se aplica” livre (não exige validação)", () => {
-    const opt = statusMenuOptions("pendente").find((o) => o.value === "nao_se_aplica");
+    const opt = statusMenuOptions(avulso("pendente")).find((o) => o.value === "nao_se_aplica");
     expect(opt).toMatchObject({ disabled: false, label: "Não se aplica" });
-    expect(canSetStatus("pendente", "nao_se_aplica")).toBe(true);
+    expect(canSetStatus(avulso("pendente"), "nao_se_aplica")).toBe(true);
   });
 
-  it("coluna recolhida tem largura fixa estreita", () => {
-    expect(boardGridTemplate([{ count: 3, collapsed: true }])).toBe(COLLAPSED_COLUMN_WIDTH);
+  it("coluna recolhida é estreita, mas nunca corta o título", () => {
+    // Trilha do tamanho do cabeçalho em uma linha, com piso na coluna.
+    expect(boardGridTemplate([{ count: 3, collapsed: true }])).toBe("min-content");
+    expect(columnMinWidth({ count: 3, collapsed: true })).toBe(COLLAPSED_COLUMN_WIDTH);
     expect(boardGridTemplate([2, { count: 0 }]).split(") ")).toHaveLength(2);
   });
 });
@@ -140,7 +146,7 @@ describe("checklist por plataforma/tipo de projeto", () => {
   });
 
   it("tipo de projeto no cadastro do projeto", () => {
-    const links = { storeUrl: "", runrunUrl: "", figmaUrl: "", adminUrl: "" };
+    const links = { storeUrl: "", taskUrl: "", figmaUrl: "", adminUrl: "" };
     expect(parseProjectInfo({ platform: "", projectType: "migracao", ...links })).toMatchObject({
       ok: true,
       value: { projectType: "migracao" },

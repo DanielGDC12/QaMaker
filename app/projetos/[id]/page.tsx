@@ -110,7 +110,7 @@ export default async function ProjetoDetalhePage({
                 platform: project.platform,
                 projectType: project.projectType,
                 storeUrl: project.storeUrl,
-                runrunUrl: project.runrunUrl,
+                taskUrl: project.taskUrl,
                 figmaUrl: project.figmaUrl,
                 adminUrl: project.adminUrl,
               }}

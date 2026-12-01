@@ -17,7 +17,7 @@ import {
   parseStaleDays,
 } from "@/lib/dashboard";
 import { isPublicPath } from "@/lib/public-paths";
-import type { PointStatus } from "@/lib/constants";
+import { excludedCountLabel, type PointStatus } from "@/lib/constants";
 
 let seq = 0;
 function pt(over: Partial<ReportPointInput> = {}): ReportPointInput {
@@ -180,18 +180,26 @@ describe("buildReport", () => {
     expect(second.comments).toEqual([]);
   });
 
-  it("versão pública não expõe responsável pela correção nem o selo 'Qa Cliente'", () => {
-    const p = pt({ assigneeName: "Dev Interno", createdByIsExternal: true });
+  it("versão pública não expõe responsável, selo 'Qa Cliente' nem reaberturas", () => {
+    const p = pt({ assigneeName: "Dev Interno", createdByIsExternal: true, reopenCount: 2 });
     const fg = buildReport([p], NO_COMMENTS, DEFAULT_REPORT_OPTIONS, "fg");
     expect(fg.groups[0].points[0]).toMatchObject({
       assigneeName: "Dev Interno",
       createdByIsExternal: true,
+      reopenCount: 2,
     });
     const pub = buildReport([p], NO_COMMENTS, DEFAULT_REPORT_OPTIONS, "public");
     expect(pub.groups[0].points[0]).toMatchObject({
       assigneeName: null,
       createdByIsExternal: false,
+      reopenCount: 0,
     });
+  });
+
+  it("contagem de 'não se aplica' no singular e no plural", () => {
+    expect(excludedCountLabel(1)).toBe("1 item não se aplica");
+    expect(excludedCountLabel(2)).toBe("2 itens não se aplicam");
+    expect(excludedCountLabel(12)).toBe("12 itens não se aplicam");
   });
 
   it("projeto sem pontos: relatório vazio, 0%", () => {

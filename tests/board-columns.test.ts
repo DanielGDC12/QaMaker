@@ -52,8 +52,8 @@ describe("colunas do board", () => {
 
 describe("movimento de cards (drop)", () => {
   it("checklist só pode ser solto nas colunas de conclusão", () => {
-    // Feito exige ter passado por "Aguardando validação" (fluxo obrigatório);
-    // o checklist chega lá pelo dropdown e segue retido na própria coluna.
+    // Item do checklist é verificação do auditor: vai direto para Feito.
+    expect(statusForDrop(checklist("pendente"), "feito")).toBe("feito");
     expect(statusForDrop(checklist("aguardando_validacao"), "feito")).toBe("feito");
     expect(statusForDrop(checklist("pendente"), "nao_possivel")).toBe(
       "nao_possivel"
@@ -68,13 +68,16 @@ describe("movimento de cards (drop)", () => {
     expect(boardColumnOf(checklist("aguardando_validacao"))).toBe(CHECKLIST_COLUMN);
   });
 
-  it("Feito só a partir de Aguardando validação (checklist e avulso)", () => {
+  it("avulso: Feito só a partir de Aguardando validação", () => {
     for (const from of POINT_STATUSES) {
       const allowed = from === "aguardando_validacao";
       expect(statusForDrop(avulso(from), "feito")).toBe(allowed ? "feito" : null);
-      if (from !== "feito") {
-        expect(statusForDrop(checklist(from), "feito")).toBe(allowed ? "feito" : null);
-      }
+    }
+  });
+
+  it("checklist: Feito direto de qualquer status (já em Feito = nada muda)", () => {
+    for (const from of POINT_STATUSES) {
+      expect(statusForDrop(checklist(from), "feito")).toBe(from === "feito" ? null : "feito");
     }
   });
 

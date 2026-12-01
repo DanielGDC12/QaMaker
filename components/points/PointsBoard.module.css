@@ -226,7 +226,7 @@
   background: var(--fg-vermelho);
 }
 
-/* ── Kanban board (modelo Runrun) ─────────────────────────────
+/* ── Kanban board (altura fixa, colunas com rolagem própria) ───
    Altura FIXA, quase a tela toda: o board rola na horizontal com a barra no
    rodapé (sempre visível, pois o board cabe na janela) e cada coluna rola os
    próprios cards na vertical — o cabeçalho da coluna fica naturalmente fixo
@@ -363,9 +363,11 @@
   border-radius: 50%;
   flex-shrink: 0;
 }
-/* Pode quebrar em 2 linhas ("Aguardando validação" em coluna compacta). */
+/* Sempre em uma linha, sem corte: a largura mínima da coluna acompanha o
+   cabeçalho (ver board-layout.ts). */
 .columnLabel {
-  min-width: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
   line-height: 1.2;
   font-size: 0.875rem;
   font-weight: var(--fw-bold);
@@ -392,6 +394,9 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
+  /* Os cards não definem a largura da coluna (a trilha é `min-content`,
+     guiada pelo cabeçalho + piso — ver board-layout.ts). */
+  contain: inline-size;
   display: flex;
   flex-direction: column;
   gap: 0.625rem;

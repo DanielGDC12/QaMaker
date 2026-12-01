@@ -1,6 +1,6 @@
 /**
  * Dados do projeto além do nome: plataforma da loja e links de referência
- * (loja/homologação, task no Runrun, Figma, Admin). Fonte única da validação
+ * (loja/homologação, link da tarefa, Figma, Admin). Fonte única da validação
  * — usada na criação do projeto e na edição (ambas FG-only).
  */
 import { normalizeProjectUrl } from "@/lib/project-links";
@@ -55,7 +55,7 @@ export function projectTypeLabel(value: string | null | undefined): string | nul
 /** Os links do projeto, na ordem em que aparecem no cabeçalho. */
 export const PROJECT_LINK_FIELDS = [
   { key: "storeUrl", label: "Loja" },
-  { key: "runrunUrl", label: "Runrun" },
+  { key: "taskUrl", label: "Link da tarefa" },
   { key: "figmaUrl", label: "Figma" },
   { key: "adminUrl", label: "Admin" },
 ] as const;
@@ -76,7 +76,7 @@ export type ProjectInfoInput = {
 /**
  * Valida plataforma + links. Vazio = "não informado" (null). Cada URL passa
  * por `normalizeProjectUrl` (só http/https, sem usuário/senha embutidos).
- * O erro já vem com o nome do campo ("Runrun: Link inválido.").
+ * O erro já vem com o nome do campo ("Figma: Link inválido.").
  */
 export function parseProjectInfo(
   input: ProjectInfoInput

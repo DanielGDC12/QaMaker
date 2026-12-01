@@ -13,7 +13,7 @@ export interface CreateProjectState {
 
 /**
  * Cria um projeto já com uma cópia do Checklist FG (template editável na aba
- * /checklist) e, opcionalmente, plataforma, links (loja, Runrun, Figma,
+ * /checklist) e, opcionalmente, plataforma, links (loja, tarefa, Figma,
  * Admin) e responsáveis (Dev e Atendimento). Pontos extras são adicionados
  * na página do projeto. Verifica sessão + domínio (defesa em profundidade
  * além do proxy).
@@ -34,7 +34,7 @@ export async function createProject(
     platform: field("platform"),
     projectType: field("projectType"),
     storeUrl: field("storeUrl"),
-    runrunUrl: field("runrunUrl"),
+    taskUrl: field("taskUrl"),
     figmaUrl: field("figmaUrl"),
     adminUrl: field("adminUrl"),
   });

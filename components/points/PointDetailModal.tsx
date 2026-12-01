@@ -744,6 +744,7 @@ export function PointDetailModal({
           {editable ? (
             <StatusDropdown
               value={point.status}
+              isDefault={point.isDefault}
               pending={pending}
               onChange={onStatusChange}
             />

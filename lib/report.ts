@@ -124,7 +124,8 @@ function groupByCategory(points: ReportPoint[]): ReportGroup[] {
  * Monta o relatório. Numeração e ordem seguem o board (página → ordem); os
  * totais e o % consideram só os pontos incluídos no relatório.
  * `audience: "public"` remove dados internos da FG (responsável pela
- * correção, selo "Qa Cliente"); a marcação de Figma só aparece de forma
+ * correção, selo "Qa Cliente", contador de reaberturas); a marcação de
+ * Figma só aparece de forma
  * agregada, na seção "Fora do escopo", quando quem gerou o link escolheu.
  */
 export function buildReport(
@@ -138,7 +139,9 @@ export function buildReport(
   );
   const numbered: ReportPoint[] = ordered.map((p, i) => ({
     ...p,
-    ...(audience === "public" ? { assigneeName: null, createdByIsExternal: false } : {}),
+    ...(audience === "public"
+      ? { assigneeName: null, createdByIsExternal: false, reopenCount: 0 }
+      : {}),
     number: i + 1,
     comments: commentsByPoint.get(p.id) ?? [],
   }));

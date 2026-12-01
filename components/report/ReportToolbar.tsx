@@ -121,7 +121,8 @@ export function ReportToolbar({
         <p className={styles.hint}>
           Quem tiver o link vê só este relatório — sem login, sem acesso ao projeto
           e sem dados internos da FG (responsável pela correção, marcação de Figma
-          por ponto, “Qa Cliente”). As opções marcadas acima ficam fixas no link.
+          por ponto, “Qa Cliente”, reaberturas). As opções marcadas acima ficam
+          fixas no link.
         </p>
         <Button variant="secondary" size="sm" onClick={generate} disabled={pending}>
           {pending ? "Gerando…" : `Gerar link (${optionsLabel(options)})`}

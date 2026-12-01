@@ -17,7 +17,7 @@ interface Props {
     platform: string | null;
     projectType: string | null;
     storeUrl: string | null;
-    runrunUrl: string | null;
+    taskUrl: string | null;
     figmaUrl: string | null;
     adminUrl: string | null;
   };
@@ -32,8 +32,12 @@ const icon = (d: string) => (
 const LINKS: { key: ProjectLinkKey; label: string; icon: React.ReactNode }[] = [
   // vitrine
   { key: "storeUrl", label: "Loja", icon: icon("M4 9l1.5-5h13L20 9M4 9h16M4 9v11h16V9M9 20v-6h6v6") },
-  // check em lista
-  { key: "runrunUrl", label: "Runrun", icon: icon("M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2") },
+  // elo de corrente (link genérico — vale para qualquer gestor de tarefas)
+  {
+    key: "taskUrl",
+    label: "Tarefa",
+    icon: icon("M10 13a5 5 0 007.07 0l3-3a5 5 0 00-7.07-7.07l-1.5 1.5M14 11a5 5 0 00-7.07 0l-3 3a5 5 0 007.07 7.07l1.5-1.5"),
+  },
   { key: "figmaUrl", label: "Figma", icon: icon("M3 3h18v18H3zM3 9h18M9 21V9") },
   { key: "adminUrl", label: "Admin", icon: icon("M12 3l8 4v5c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V7l8-4z") },
 ];
@@ -45,7 +49,7 @@ const ExternalIcon = (
 );
 
 /**
- * Plataforma e links do projeto (loja, Runrun, Figma, Admin). FG-only — a
+ * Plataforma e links do projeto (loja, tarefa, Figma, Admin). FG-only — a
  * página só renderiza este componente para FG. Edição num único diálogo
  * ("Editar dados do projeto"), validada por `parseProjectInfo`.
  */
@@ -76,7 +80,7 @@ export function ProjectLinks({ projectId, info }: Props) {
         platform: field("platform"),
         projectType: field("projectType"),
         storeUrl: field("storeUrl"),
-        runrunUrl: field("runrunUrl"),
+        taskUrl: field("taskUrl"),
         figmaUrl: field("figmaUrl"),
         adminUrl: field("adminUrl"),
       });
