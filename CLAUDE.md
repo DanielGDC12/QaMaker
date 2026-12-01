@@ -197,6 +197,35 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
 - **Seletores de Dev/Atendimento** escondem contas que não são pessoas
   (`HIDDEN_USER_EMAILS` em `lib/hidden-users.ts`, ex.: "Smoke Test" do setup
   inicial) — elas continuam no banco.
+- **Relatório de QA** (`/projetos/[id]/relatorio`, FG-only, item no menu
+  "⋯"): Server Component só leitura. A página confere `getFGUser()` por conta
+  própria — o `proxy.ts` deixa quem tem cookie de convidado entrar em
+  qualquer `/projetos/<id>/…`. Montagem pura em `lib/report.ts`
+  (`buildReport`: ordem/numeração iguais às do board, totais por status e
+  página, `hideChecklist` e `separateOutOfScope` via `?ocultarChecklist=1`/
+  `?escopo=1`, "Fora do escopo" = `isOutOfScope`); dados em
+  `lib/report-data.ts` (`loadReport`). Impressão: `@media print` em
+  `app/globals.css` some com tudo que tem `data-print-hide` (header, barra de
+  ferramentas).
+- **Link público do relatório** (`/r/[token]`, sem login, `noindex`): tabela
+  própria `project_report_links` (migração 0013), **não** `project_shares` —
+  assim um token de relatório nunca vale como acesso ao projeto em
+  `/acesso/[token]`. Guarda só o hash (`sha256Hex`); as opções ficam fixas no
+  link (`options` jsonb, lidas por `parseStoredReportOptions`). Gerar/revogar:
+  `report-actions.ts` (`requireFGUser`). A versão `audience: "public"` tira
+  responsável pela correção, Figma por ponto, "Qa Cliente" e histórico.
+  Rotas sem login: fonte única `lib/public-paths.ts` (`isPublicPath`, usada
+  pelo `proxy.ts`).
+- **`projects.completed_at`** (migração 0013): `syncProjectCompletion` grava
+  quando o projeto chega a 100% e limpa se reabrir; chamado após mudar
+  status, criar ou excluir ponto (inclui `/api/ext/cards`). Projetos que já
+  estavam em 100% antes da 0013 ficam nulos — o painel aproxima pela última
+  atualização de ponto e mostra "aprox.".
+- **Painel** (`/painel`, FG-only, aba no `MainNav`): `getDashboardData` em
+  `lib/db/queries.ts` (poucas consultas agregadas) + regras puras em
+  `lib/dashboard.ts` — "aberto" = fora de `CLOSED_STATUSES`; "parado" = não
+  concluído e sem atividade (ponto, comentário ou histórico) há 7/14/30 dias
+  (`?dias=`); tempo médio até 100% via `averageCompletion`.
 
 ## Comandos
 - `npm run dev` · `npm run build` · `npm test` (vitest)

@@ -63,6 +63,9 @@ export const projects = pgTable(
     // migração). Com a plataforma, filtra os itens do Checklist FG copiados
     // na criação. Opcional.
     projectType: text("project_type"),
+    // Quando o projeto chegou a 100% (volta a null se cair abaixo). Mantido
+    // por `syncProjectCompletion`; base do "tempo médio até 100%" do painel.
+    completedAt: timestamp("completed_at", { withTimezone: true }),
   },
   (t) => [index("idx_projects_created_by").on(t.createdBy)]
 );
@@ -95,6 +98,32 @@ export const projectShares = pgTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
   (t) => [index("idx_project_shares_project").on(t.projectId)]
+);
+
+/* ── Links públicos do relatório (somente leitura) ────────────
+   Mesmo padrão de `project_shares` (token aleatório, só o hash sha256 no
+   banco, revogação por `revokedAt`), mas em TABELA PRÓPRIA de propósito: um
+   link de relatório nunca pode ser aceito como acesso ao projeto
+   (/acesso/[token] só lê project_shares). `options` fixa o que o link
+   mostra (ReportOptions em lib/report.ts), escolhido por quem gera. */
+export const projectReportLinks = pgTable(
+  "project_report_links",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    options: jsonb("options").$type<Record<string, unknown>>().notNull().default({}),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => users.email),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [index("idx_project_report_links_project").on(t.projectId)]
 );
 
 /* ── Pontos por projeto (criados manualmente por auditoria) ── */

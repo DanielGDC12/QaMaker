@@ -347,3 +347,26 @@ select option:disabled {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ============================================================
+   Impressão ("Salvar como PDF" do relatório)
+   Elementos de navegação/ferramentas marcados com data-print-hide somem;
+   fundo branco e cores preservadas (selos de status).
+   ============================================================ */
+@media print {
+  [data-print-hide] {
+    display: none !important;
+  }
+  html,
+  body {
+    background: #fff;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
+  }
+}

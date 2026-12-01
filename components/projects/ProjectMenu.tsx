@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui";
 import { deleteProjectAction } from "@/app/projetos/[id]/actions";
@@ -7,7 +8,7 @@ import { confirmsProjectName } from "@/lib/project-delete";
 import styles from "./ProjectMenu.module.css";
 
 /**
- * Menu "⋯" com as ações destrutivas do projeto (hoje: excluir). FG-only —
+ * Menu "⋯" do projeto: Relatório de QA e a ação destrutiva (excluir). FG-only —
  * a página só renderiza para FG e a action usa `requireFGUser`. A exclusão
  * pede o nome do projeto digitado, conferido também no servidor.
  */
@@ -21,7 +22,7 @@ export function ProjectMenu({
   const [menuOpen, setMenuOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const firstItemRef = useRef<HTMLButtonElement>(null);
+  const firstItemRef = useRef<HTMLAnchorElement>(null);
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [typed, setTyped] = useState("");
@@ -99,8 +100,25 @@ export function ProjectMenu({
 
       {menuOpen && (
         <div className={styles.menu} role="menu" aria-label="Ações do projeto">
-          <button
+          <Link
             ref={firstItemRef}
+            href={`/projetos/${projectId}/relatorio`}
+            role="menuitem"
+            className={styles.item}
+            onClick={() => setMenuOpen(false)}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path
+                d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Relatório de QA
+          </Link>
+          <button
             type="button"
             role="menuitem"
             className={`${styles.item} ${styles.itemDanger}`}

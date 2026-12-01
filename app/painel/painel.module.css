@@ -1,0 +1,182 @@
+.main {
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding: 2rem 2rem 4rem;
+}
+.head {
+  margin-bottom: 1.5rem;
+}
+.eyebrow {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-cinza);
+}
+.title {
+  font-size: var(--fs-title-sm);
+  font-weight: var(--fw-bold);
+  color: var(--text-heading);
+}
+
+/* ── Indicadores ─────────────────────────────────────────── */
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1.125rem 1.25rem;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.kpiValue {
+  font-size: 1.75rem;
+  font-weight: var(--fw-bold);
+  color: var(--fg-vermelho);
+  font-variant-numeric: tabular-nums;
+}
+.kpiWarn {
+  color: var(--status-aguardando);
+}
+.kpiLabel {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--fg-cinza);
+}
+
+/* ── Cartões ─────────────────────────────────────────────── */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.card {
+  padding: 1.125rem 1.25rem;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.cardTitle {
+  font-size: 0.9375rem;
+  font-weight: var(--fw-bold);
+  color: var(--fg-bordo-ink);
+  margin-bottom: 0.75rem;
+}
+.cardHead .cardTitle {
+  margin-bottom: 0;
+}
+.cardSub {
+  margin: 0.375rem 0 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--fg-placeholder);
+}
+.empty {
+  font-size: 0.875rem;
+  color: var(--fg-cinza);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.table th,
+.table td {
+  padding: 0.45rem 0.375rem;
+  border-bottom: 1px solid var(--fg-gray-200);
+  text-align: left;
+  vertical-align: middle;
+}
+.table tr:last-child th,
+.table tr:last-child td {
+  border-bottom: none;
+}
+.table thead th {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-placeholder);
+}
+.table tbody th {
+  font-weight: 600;
+  color: var(--fg-bordo-ink);
+}
+.table tbody th a:hover {
+  color: var(--fg-vermelho);
+  text-decoration: underline;
+}
+.sub {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--fg-placeholder);
+}
+.muted {
+  font-style: italic;
+  color: var(--fg-cinza) !important;
+}
+.num {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.warn {
+  color: var(--status-aguardando);
+}
+.barCell {
+  width: 40%;
+}
+.bar {
+  display: block;
+  height: 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--fg-gray-200);
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fg-vermelho);
+}
+
+.days {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.day,
+.dayActive {
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.day {
+  color: var(--fg-cinza);
+  border: 1px solid var(--border-subtle);
+}
+.day:hover {
+  color: var(--fg-bordo-ink);
+}
+.dayActive {
+  color: var(--fg-white);
+  background: var(--fg-vermelho);
+  border: 1px solid var(--fg-vermelho);
+}

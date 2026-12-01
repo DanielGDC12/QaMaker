@@ -13,6 +13,7 @@ import {
 } from "@/lib/auth-guard";
 import {
   getProjectPoint,
+  syncProjectCompletion,
   getMaxDisplayOrder,
   addProjectPoint,
   updateProjectPoint,
@@ -172,6 +173,8 @@ export async function addPoint(
     },
     { id: actorId(actor), isExternal: actor.type === "external" }
   );
+  // Ponto novo (aberto) tira o projeto de 100%.
+  await syncProjectCompletion(projectId);
 
   // Notifica Dev e Atendimento e, se houver, o responsável pela correção
   // (best-effort, após a resposta; ninguém é avisado da própria ação).
@@ -221,6 +224,8 @@ export async function deletePoint(projectId: string, pointId: string) {
   assertCanMutate(actor, point, projectId);
 
   const removed = await deleteProjectPoint(pointId);
+  // Excluir o último ponto aberto pode concluir o projeto (e vice-versa).
+  await syncProjectCompletion(projectId);
 
   if (removed?.errorImageUrl) {
     try {
@@ -320,6 +325,8 @@ async function changePointStatus(
     actor: actorRef(actor),
     incrementReopen: reopening,
   });
+  // Marca/limpa a data em que o projeto chegou a 100% (painel).
+  await syncProjectCompletion(projectId);
   if (reopening && reopenReason) {
     await addPointComment({
       pointId: point.id,

@@ -6,7 +6,11 @@ import { corsJson, corsPreflight } from "@/lib/api-cors";
 import { validateImageFile } from "@/lib/image";
 import { extensionMediaPrefix, validateMedia } from "@/lib/media";
 import { CATEGORIES, type Category } from "@/lib/constants";
-import { getProject, createExtensionCard } from "@/lib/db/queries";
+import {
+  getProject,
+  createExtensionCard,
+  syncProjectCompletion,
+} from "@/lib/db/queries";
 import { notifyProjectTeam, notifyUser } from "@/lib/slack";
 import {
   appOriginFromHeaders,
@@ -122,6 +126,8 @@ export async function POST(request: Request) {
       },
       caller.email
     );
+    // Ponto novo (aberto) tira o projeto de 100% (painel).
+    await syncProjectCompletion(projectId);
 
     // Notifica Dev e Atendimento (best-effort, após a resposta) e o
     // responsável pela correção, se veio. O autor via extensão é sempre FG

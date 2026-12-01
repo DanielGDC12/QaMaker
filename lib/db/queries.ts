@@ -9,9 +9,11 @@ import {
   apiTokens,
   pointComments,
   pointEvents,
+  projectReportLinks,
   checklistTemplateItems,
 } from "./schema";
 import {
+  CLOSED_STATUSES,
   DONE_STATUSES,
   EXCLUDED_STATUSES,
   type PointStatus,
@@ -865,4 +867,243 @@ export async function getPointComment(id: string) {
 /** Exclui um comentário. */
 export async function deletePointComment(id: string) {
   await db.delete(pointComments).where(eq(pointComments.id, id));
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Relatório de QA
+   ══════════════════════════════════════════════════════════════ */
+
+/**
+ * Todos os comentários dos pontos de um projeto, numa consulta só (o
+ * relatório lista todos — evita uma consulta por ponto). Agrupados por
+ * ponto, mais antigos primeiro.
+ */
+export async function listProjectComments(
+  projectId: string
+): Promise<Map<string, PointCommentView[]>> {
+  const authorShare = alias(projectShares, "report_comment_share");
+  const rows = await db
+    .select({
+      id: pointComments.id,
+      pointId: pointComments.pointId,
+      body: pointComments.body,
+      createdAt: pointComments.createdAt,
+      authorId: pointComments.authorId,
+      authorIsExternal: pointComments.authorIsExternal,
+      fgName: users.name,
+      fgAvatar: users.avatarUrl,
+      extName: authorShare.displayName,
+    })
+    .from(pointComments)
+    .innerJoin(projectPoints, eq(projectPoints.id, pointComments.pointId))
+    .leftJoin(users, eq(pointComments.authorId, users.email))
+    .leftJoin(authorShare, sql`${pointComments.authorId} = ${authorShare.id}::text`)
+    .where(eq(projectPoints.projectId, projectId))
+    .orderBy(asc(pointComments.createdAt));
+
+  const byPoint = new Map<string, PointCommentView[]>();
+  for (const r of rows) {
+    const list = byPoint.get(r.pointId) ?? [];
+    list.push({
+      id: r.id,
+      body: r.body,
+      createdAt: r.createdAt,
+      authorId: r.authorId,
+      authorIsExternal: r.authorIsExternal,
+      authorName: actorDisplayName(r.authorId, r.extName, r.fgName) ?? "Desconhecido",
+      authorAvatar: r.authorIsExternal ? null : r.fgAvatar ?? null,
+    });
+    byPoint.set(r.pointId, list);
+  }
+  return byPoint;
+}
+
+/** Cria um link público do relatório (já com o hash do token). */
+export async function createReportLink(data: {
+  projectId: string;
+  tokenHash: string;
+  options: Record<string, unknown>;
+  createdBy: string;
+}) {
+  const [row] = await db.insert(projectReportLinks).values(data).returning();
+  return row;
+}
+
+/** Links do relatório de um projeto (ativos e revogados), mais novos primeiro. */
+export async function listReportLinks(projectId: string) {
+  return db
+    .select()
+    .from(projectReportLinks)
+    .where(eq(projectReportLinks.projectId, projectId))
+    .orderBy(desc(projectReportLinks.createdAt));
+}
+
+/** Link ATIVO pelo hash do token (a página pública confere a cada acesso). */
+export async function getReportLinkByTokenHash(tokenHash: string) {
+  const [row] = await db
+    .select()
+    .from(projectReportLinks)
+    .where(
+      and(
+        eq(projectReportLinks.tokenHash, tokenHash),
+        isNull(projectReportLinks.revokedAt)
+      )
+    );
+  return row ?? null;
+}
+
+/** Revoga um link do relatório (só se for deste projeto e ainda ativo). */
+export async function revokeReportLink(projectId: string, linkId: string) {
+  await db
+    .update(projectReportLinks)
+    .set({ revokedAt: new Date() })
+    .where(
+      and(
+        eq(projectReportLinks.id, linkId),
+        eq(projectReportLinks.projectId, projectId),
+        isNull(projectReportLinks.revokedAt)
+      )
+    );
+}
+
+/**
+ * Mantém `projects.completed_at`: marca a data em que o projeto chegou a
+ * 100% (preserva a primeira) e limpa se ele deixar de estar completo. Um
+ * UPDATE só, com o progresso calculado no próprio SQL (mesmas regras de
+ * `calcProgress`). Chamado depois de mudar status, criar ou excluir ponto.
+ */
+export async function syncProjectCompletion(projectId: string) {
+  const total = sql`(select count(*) from ${projectPoints} where ${projectPoints.projectId} = ${projectId} and ${notInArray(projectPoints.status, [...EXCLUDED_STATUSES])})`;
+  const done = sql`(select count(*) from ${projectPoints} where ${projectPoints.projectId} = ${projectId} and ${inArray(projectPoints.status, [...DONE_STATUSES])})`;
+  await db
+    .update(projects)
+    .set({
+      completedAt: sql`case when ${total} > 0 and ${done} = ${total} then coalesce(${projects.completedAt}, now()) else null end`,
+    })
+    .where(eq(projects.id, projectId));
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Painel geral (/painel)
+   ══════════════════════════════════════════════════════════════ */
+
+export interface DashboardProject {
+  id: string;
+  name: string;
+  createdAt: Date;
+  completedAt: Date | null;
+  devName: string | null;
+  total: number;
+  done: number;
+  open: number;
+  pct: number;
+  lastPointUpdate: Date | null;
+  lastComment: Date | null;
+  lastEvent: Date | null;
+}
+
+/**
+ * Dados do painel em poucas consultas agregadas (sem N+1): projetos com
+ * progresso, abertos e últimas atividades; abertos por responsável pela
+ * correção; pontos por página. "Aberto" = não resolvido (fora de
+ * CLOSED_STATUSES).
+ */
+export async function getDashboardData() {
+  const closed = [...CLOSED_STATUSES];
+  const devUser = alias(users, "dash_dev_user");
+  const assignee = alias(users, "dash_assignee");
+
+  const [projectRows, commentRows, eventRows, byAssignee, byCategory] = await Promise.all([
+    db
+      .select({
+        id: projects.id,
+        name: projects.name,
+        createdAt: projects.createdAt,
+        completedAt: projects.completedAt,
+        devName: devUser.name,
+        total: progressTotalSql,
+        done: progressDoneSql,
+        open: sql<number>`count(${projectPoints.id}) filter (where ${notInArray(projectPoints.status, closed)})`,
+        lastPointUpdate: sql<Date | null>`max(${projectPoints.updatedAt})`,
+      })
+      .from(projects)
+      .leftJoin(projectPoints, eq(projectPoints.projectId, projects.id))
+      .leftJoin(devUser, eq(projects.devEmail, devUser.email))
+      .groupBy(projects.id, devUser.name)
+      .orderBy(asc(projects.name)),
+    db
+      .select({
+        projectId: projectPoints.projectId,
+        last: sql<Date | null>`max(${pointComments.createdAt})`,
+      })
+      .from(pointComments)
+      .innerJoin(projectPoints, eq(projectPoints.id, pointComments.pointId))
+      .groupBy(projectPoints.projectId),
+    db
+      .select({
+        projectId: projectPoints.projectId,
+        last: sql<Date | null>`max(${pointEvents.createdAt})`,
+      })
+      .from(pointEvents)
+      .innerJoin(projectPoints, eq(projectPoints.id, pointEvents.pointId))
+      .groupBy(projectPoints.projectId),
+    db
+      .select({
+        email: projectPoints.assigneeEmail,
+        name: assignee.name,
+        open: sql<number>`count(*)`,
+      })
+      .from(projectPoints)
+      .leftJoin(assignee, eq(projectPoints.assigneeEmail, assignee.email))
+      .where(notInArray(projectPoints.status, closed))
+      .groupBy(projectPoints.assigneeEmail, assignee.name)
+      .orderBy(desc(sql`count(*)`)),
+    db
+      .select({
+        category: projectPoints.category,
+        total: sql<number>`count(*)`,
+        open: sql<number>`count(*) filter (where ${notInArray(projectPoints.status, closed)})`,
+      })
+      .from(projectPoints)
+      .groupBy(projectPoints.category)
+      .orderBy(desc(sql`count(*)`)),
+  ]);
+
+  const lastComment = new Map(commentRows.map((r) => [r.projectId, r.last]));
+  const lastEvent = new Map(eventRows.map((r) => [r.projectId, r.last]));
+  // O driver HTTP devolve agregados como string — normaliza números/datas.
+  const toDate = (d: unknown) => (d ? new Date(d as string) : null);
+
+  const projectsData: DashboardProject[] = projectRows.map((r) => {
+    const total = Number(r.total);
+    const done = Number(r.done);
+    return {
+      id: r.id,
+      name: r.name,
+      createdAt: r.createdAt,
+      completedAt: r.completedAt,
+      devName: r.devName,
+      total,
+      done,
+      open: Number(r.open),
+      pct: total === 0 ? 0 : Math.round((done / total) * 100),
+      lastPointUpdate: toDate(r.lastPointUpdate),
+      lastComment: toDate(lastComment.get(r.id)),
+      lastEvent: toDate(lastEvent.get(r.id)),
+    };
+  });
+
+  return {
+    projects: projectsData,
+    openByAssignee: byAssignee.map((r) => ({
+      email: r.email,
+      name: r.name,
+      open: Number(r.open),
+    })),
+    byCategory: byCategory.map((r) => ({
+      category: r.category,
+      total: Number(r.total),
+      open: Number(r.open),
+    })),
+  };
 }

@@ -92,6 +92,13 @@
       "when": 1796049319743,
       "tag": "0012_checklist_ciclo",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796134822471,
+      "tag": "0013_relatorio_painel",
+      "breakpoints": true
     }
   ]
 }
