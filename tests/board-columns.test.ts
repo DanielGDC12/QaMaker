@@ -52,13 +52,33 @@ describe("colunas do board", () => {
 
 describe("movimento de cards (drop)", () => {
   it("checklist só pode ser solto nas colunas de conclusão", () => {
+    // Item do checklist é verificação do auditor: vai direto para Feito.
     expect(statusForDrop(checklist("pendente"), "feito")).toBe("feito");
+    expect(statusForDrop(checklist("aguardando_validacao"), "feito")).toBe("feito");
     expect(statusForDrop(checklist("pendente"), "nao_possivel")).toBe(
       "nao_possivel"
     );
     expect(statusForDrop(checklist("pendente"), "iniciado")).toBeNull();
+    expect(statusForDrop(checklist("pendente"), "aguardando_validacao")).toBeNull();
     expect(statusForDrop(checklist("iniciado"), "pendente")).toBeNull();
     expect(statusForDrop(checklist("iniciado"), "iniciado")).toBeNull();
+  });
+
+  it("checklist em Aguardando validação continua na coluna Checklist FG", () => {
+    expect(boardColumnOf(checklist("aguardando_validacao"))).toBe(CHECKLIST_COLUMN);
+  });
+
+  it("avulso: Feito só a partir de Aguardando validação", () => {
+    for (const from of POINT_STATUSES) {
+      const allowed = from === "aguardando_validacao";
+      expect(statusForDrop(avulso(from), "feito")).toBe(allowed ? "feito" : null);
+    }
+  });
+
+  it("checklist: Feito direto de qualquer status (já em Feito = nada muda)", () => {
+    for (const from of POINT_STATUSES) {
+      expect(statusForDrop(checklist(from), "feito")).toBe(from === "feito" ? null : "feito");
+    }
   });
 
   it("soltar um ponto auditado de volta no checklist reabre como pendente", () => {
@@ -74,10 +94,13 @@ describe("movimento de cards (drop)", () => {
     }
   });
 
-  it("ponto avulso circula livremente entre as colunas de status", () => {
+  it("ponto avulso circula livremente entre as colunas de status (exceto Feito, que exige validação)", () => {
     for (const from of POINT_STATUSES) {
       for (const to of STATUS_COLUMNS) {
-        expect(statusForDrop(avulso(from), to)).toBe(from === to ? null : to);
+        const blocked = to === "feito" && from !== "aguardando_validacao";
+        expect(statusForDrop(avulso(from), to)).toBe(
+          from === to || blocked ? null : to
+        );
       }
     }
   });

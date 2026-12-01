@@ -75,8 +75,53 @@
   background: var(--surface-muted);
 }
 
+/* Anexar/trocar print (botão + dica do Ctrl+V). Fica acima dos selos. */
+.mediaBar {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0 0 0.875rem;
+  padding-right: 2.25rem; /* não passa por baixo do botão fechar */
+}
+.mediaBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 1.875rem;
+  padding: 0 0.625rem;
+  border: 1px dashed var(--border-field);
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+  font-size: 0.75rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-cinza);
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+.mediaBtn:hover {
+  color: var(--fg-rosa);
+  border-color: var(--fg-rosa);
+}
+.mediaHint {
+  font-size: 0.75rem;
+  color: var(--fg-placeholder);
+}
+.mediaHint kbd {
+  padding: 0.05rem 0.3rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--surface-muted);
+  font-family: inherit;
+  font-size: 0.6875rem;
+}
+.mediaBusy {
+  font-size: 0.75rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-rosa);
+}
+
 .metaRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.625rem;
   margin-bottom: 0.625rem;
@@ -150,6 +195,7 @@
   line-height: var(--lh-body);
   white-space: pre-wrap;
   text-wrap: pretty;
+  overflow-wrap: anywhere; /* URLs longas quebram em vez de vazar */
 }
 
 .audit {
@@ -160,6 +206,20 @@
 .audit strong {
   font-weight: var(--fw-semibold);
   color: var(--fg-cinza);
+}
+
+/* Triagem: prioridade · dispositivo · responsável (FG). */
+.triage {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.triageStatic {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.875rem;
 }
 
 /* De/para com o Figma (FG-only). */
@@ -195,6 +255,94 @@
   font-weight: var(--fw-bold);
   letter-spacing: var(--tracking-snug);
   color: var(--fg-bordo-ink);
+  margin-right: auto;
+}
+
+/* Reabrir (ponto entregue reprovado na validação). */
+.reopenBtn {
+  height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--fg-vermelho);
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+  font-size: 0.8125rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-vermelho);
+  transition: background 0.14s ease;
+}
+.reopenBtn:hover {
+  background: var(--bordo-weak);
+}
+.reopenBox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+  padding: 0.875rem;
+  border: 1px solid var(--fg-vermelho);
+  border-radius: var(--radius-md);
+  background: var(--bordo-weak);
+}
+.reopenLabel {
+  font-size: 0.8125rem;
+  font-weight: var(--fw-bold);
+  color: var(--fg-bordo-ink);
+}
+.reopenLabel span {
+  font-weight: var(--fw-regular);
+  color: var(--fg-placeholder);
+}
+.reopenActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* Linha do tempo: cabeçalho + eventos do histórico (compactos). */
+.activityHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.onlyComments {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: 0.875rem;
+  font-size: 0.75rem;
+  color: var(--fg-cinza);
+  cursor: pointer;
+}
+.event {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.25rem 0 0.25rem 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--fg-cinza);
+}
+.eventDot {
+  flex: 0 0 0.4375rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--fg-gray-300);
+  transform: translateY(-1px);
+}
+.eventText {
+  flex: 1;
+  min-width: 0;
+  line-height: var(--lh-body);
+}
+.eventText strong {
+  font-weight: var(--fw-semibold);
+  color: var(--fg-bordo-ink);
+}
+.eventReason {
+  display: block;
+  margin-top: 0.15rem;
+  font-style: italic;
 }
 
 .statusStatic {
@@ -318,6 +466,7 @@
   line-height: var(--lh-body);
   white-space: pre-wrap;
   text-wrap: pretty;
+  overflow-wrap: anywhere; /* URLs longas quebram em vez de vazar */
 }
 
 .commentForm {
@@ -432,7 +581,7 @@ textarea.editInput {
   line-height: var(--lh-body);
 }
 select.editInput {
-  appearance: none;
+  appearance: var(--select-appearance);
   cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M3 5.5 L8 10.5 L13 5.5' fill='none' stroke='%23F91669' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;

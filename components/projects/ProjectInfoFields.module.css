@@ -1,0 +1,69 @@
+/* Plataforma + links (+ Dev/Atendimento na criação) em duas colunas. */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.875rem 1rem;
+  margin-top: 1rem;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.label {
+  font-size: 0.8125rem;
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-snug);
+  color: var(--fg-bordo-ink);
+  margin-bottom: 0.4375rem;
+}
+.optional {
+  font-weight: var(--fw-regular);
+  color: var(--fg-placeholder);
+}
+
+.input {
+  width: 100%;
+  height: 2.75rem;
+  padding: 0 0.9375rem;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-weight: var(--fw-light);
+  font-size: 0.9375rem;
+  background: var(--surface-field);
+  color: var(--fg-bordo-ink);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--fg-rosa);
+  box-shadow: 0 0 0 3px var(--pink-weak);
+}
+select.input {
+  appearance: var(--select-appearance);
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M3 5.5 L8 10.5 L13 5.5' fill='none' stroke='%23F91669' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.9375rem center;
+  padding-right: 2.5rem;
+}
+
+/* Prévia: quantos itens do Checklist FG o projeto vai receber. */
+.preview {
+  grid-column: 1 / -1;
+  margin-top: -0.25rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--bordo-weak);
+  font-size: 0.8125rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-vermelho);
+}
+
+.hint {
+  grid-column: 1 / -1;
+  font-size: 0.75rem;
+  color: var(--fg-placeholder);
+}

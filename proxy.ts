@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import { NextResponse } from "next/server";
 import { authConfig } from "./auth.config";
 import { isAgenciaFGEmail } from "@/lib/auth-domain";
+import { isPublicPath } from "@/lib/public-paths";
 import {
   externalShareCookieName,
   verifyExternalShareToken,
@@ -10,16 +11,9 @@ import {
 // Instância edge-safe (sem DB) só para ler/verificar a sessão.
 const { auth } = NextAuth(authConfig);
 
-const PUBLIC_PATHS = ["/login", "/acesso-restrito"];
-// Prefixos públicos (rota dinâmica). `/acesso/` é a redenção do link externo.
-const PUBLIC_PREFIXES = ["/acesso/"];
-
-function isPublic(pathname: string) {
-  return (
-    PUBLIC_PATHS.some((p) => pathname.startsWith(p)) ||
-    PUBLIC_PREFIXES.some((p) => pathname.startsWith(p))
-  );
-}
+// Caminhos sem login (inclui /r/<token>, o relatório público): ver
+// lib/public-paths.ts.
+const isPublic = isPublicPath;
 
 export default auth(async (req) => {
   const { pathname, origin } = req.nextUrl;

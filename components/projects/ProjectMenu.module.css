@@ -1,0 +1,179 @@
+/* ── Gatilho "⋯" e menu ───────────────────────────────────── */
+.wrap {
+  position: relative;
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-card);
+  color: var(--fg-cinza);
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+.trigger:hover,
+.trigger[aria-expanded="true"] {
+  color: var(--fg-bordo-ink);
+  background: var(--surface-muted);
+}
+.trigger:focus-visible {
+  outline: 2px solid var(--fg-rosa);
+  outline-offset: 2px;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  right: 0;
+  z-index: 30;
+  min-width: 12rem;
+  padding: 0.375rem;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.5625rem 0.625rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 0.875rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-bordo-ink);
+  text-align: left;
+  white-space: nowrap;
+}
+.item:hover,
+.item:focus-visible {
+  background: var(--surface-muted);
+  outline: none;
+}
+.itemDanger {
+  color: var(--fg-vermelho-vivo);
+}
+.itemDanger:hover,
+.itemDanger:focus-visible {
+  background: var(--bordo-weak);
+}
+
+/* ── Diálogo de confirmação ───────────────────────────────── */
+.dialog {
+  border: none;
+  border-radius: var(--radius-xl);
+  padding: 0;
+  width: min(440px, calc(100vw - 2rem));
+  box-shadow: var(--shadow-lg);
+  color: var(--text-body);
+}
+.dialog[open] {
+  /* o reset global zera o "margin: auto" que o navegador usa para
+     centralizar dialog:modal, então recriamos a centralização aqui */
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  animation: dialogIn 180ms ease;
+}
+.dialog::backdrop {
+  background: rgba(33, 1, 2, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+@keyframes dialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(0.875rem) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  padding: 1.875rem;
+}
+
+.warnIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--radius-pill);
+  background: rgba(52, 2, 4, 0.08);
+  color: var(--fg-bordo);
+  margin-bottom: 1rem;
+}
+
+.title {
+  font-size: var(--fs-sub-md);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--tracking-snug);
+  color: var(--text-heading);
+  overflow-wrap: anywhere;
+}
+
+.text {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--fg-cinza);
+  line-height: var(--lh-body);
+}
+
+.label {
+  margin-top: 1.25rem;
+  margin-bottom: 0.4375rem;
+  font-size: 0.8125rem;
+  font-weight: var(--fw-medium);
+  color: var(--fg-bordo-ink);
+  overflow-wrap: anywhere;
+}
+.label strong {
+  font-weight: var(--fw-bold);
+}
+
+.input {
+  height: 2.75rem;
+  padding: 0 0.9375rem;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  background: var(--surface-field);
+  color: var(--fg-bordo-ink);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.input::placeholder {
+  color: var(--fg-gray-400);
+}
+.input:focus {
+  outline: none;
+  border-color: var(--fg-rosa);
+  box-shadow: 0 0 0 3px var(--pink-weak);
+}
+
+.err {
+  margin-top: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: var(--fw-medium);
+  color: var(--fg-vermelho-vivo);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.625rem;
+}

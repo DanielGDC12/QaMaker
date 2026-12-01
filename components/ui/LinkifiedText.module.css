@@ -1,0 +1,10 @@
+.link {
+  color: var(--fg-vermelho);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  /* URLs longas não estouram o card/coluna */
+  overflow-wrap: anywhere;
+}
+.link:hover {
+  color: var(--fg-rosa);
+}

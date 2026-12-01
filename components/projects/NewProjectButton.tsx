@@ -3,12 +3,20 @@
 import { useActionState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui";
 import { createProject, type CreateProjectState } from "@/app/projetos/actions";
-import { PROJECT_URL_MAX } from "@/lib/project-links";
+import { ProjectInfoFields } from "./ProjectInfoFields";
 import styles from "./NewProjectButton.module.css";
 
 const initialState: CreateProjectState = {};
 
-export function NewProjectButton() {
+/** Botão + modal de criação. `users`: pessoas FG para Dev/Atendimento. */
+export function NewProjectButton({
+  users,
+  templateScopes,
+}: {
+  users: { email: string; name: string }[];
+  /** Escopo (plataformas/tipos) de cada item do Checklist FG — prévia da cópia. */
+  templateScopes: { platforms: string[]; projectTypes: string[] }[];
+}) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [state, formAction, pending] = useActionState(
@@ -63,34 +71,10 @@ export function NewProjectButton() {
             autoComplete="off"
           />
 
-          <label
-            className={`${styles.label} ${styles.labelSpaced}`}
-            htmlFor="project-figma-url"
-          >
-            Link do Figma <span className={styles.optional}>(opcional)</span>
-          </label>
-          <input
-            id="project-figma-url"
-            name="figmaUrl"
-            className={styles.input}
-            placeholder="https://www.figma.com/design/…"
-            maxLength={PROJECT_URL_MAX}
-            autoComplete="off"
-          />
-
-          <label
-            className={`${styles.label} ${styles.labelSpaced}`}
-            htmlFor="project-admin-url"
-          >
-            Link do Admin <span className={styles.optional}>(opcional)</span>
-          </label>
-          <input
-            id="project-admin-url"
-            name="adminUrl"
-            className={styles.input}
-            placeholder="https://loja.com.br/admin"
-            maxLength={PROJECT_URL_MAX}
-            autoComplete="off"
+          <ProjectInfoFields
+            idPrefix="new-project"
+            users={users}
+            templateScopes={templateScopes}
           />
           {state.error && <p className={styles.err}>{state.error}</p>}
 

@@ -7,7 +7,11 @@ import styles from "./MainNav.module.css";
 /** Abas principais da área FG. O ator externo nunca vê esta navegação. */
 const TABS = [
   { href: "/projetos", label: "Projetos" },
+  // Indicadores gerais (pontos abertos, projetos parados, tempo até 100%).
+  { href: "/painel", label: "Painel" },
   { href: "/checklist", label: "Checklist FG" },
+  // Tokens da extensão de navegador.
+  { href: "/configuracoes", label: "Configurações" },
 ] as const;
 
 export function MainNav() {

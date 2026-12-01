@@ -71,6 +71,34 @@
       "when": 1791382411203,
       "tag": "0009_fast_meggan",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796045734407,
+      "tag": "0010_fluxo_validacao_responsaveis",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796047144276,
+      "tag": "0011_campos_triagem_projeto",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796049319743,
+      "tag": "0012_checklist_ciclo",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796134822471,
+      "tag": "0013_relatorio_painel",
+      "breakpoints": true
     }
   ]
 }

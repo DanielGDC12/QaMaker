@@ -2,18 +2,20 @@
 
 import {
   POINT_STATUS_META,
-  SELECTABLE_STATUSES,
+  statusMenuOptions,
   type PointStatus,
 } from "@/lib/constants";
 import styles from "./StatusDropdown.module.css";
 
 interface Props {
   value: PointStatus;
+  /** Item do Checklist FG: pode ir direto para Feito (ver `canSetStatus`). */
+  isDefault: boolean;
   pending?: boolean;
   onChange: (status: PointStatus) => void;
 }
 
-export function StatusDropdown({ value, pending, onChange }: Props) {
+export function StatusDropdown({ value, isDefault, pending, onChange }: Props) {
   const meta = POINT_STATUS_META[value];
   const isPendente = value === "pendente";
 
@@ -33,9 +35,12 @@ export function StatusDropdown({ value, pending, onChange }: Props) {
             Definir status…
           </option>
         )}
-        {SELECTABLE_STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {POINT_STATUS_META[s].label}
+        {/* Feito fica desabilitado no ponto avulso fora de "Aguardando
+            validação" (fluxo); o item do checklist vai direto. "Voltar para
+            pendente" só aparece fora de pendente (desfazer). */}
+        {statusMenuOptions({ status: value, isDefault }).map((o) => (
+          <option key={o.value} value={o.value} disabled={o.disabled}>
+            {o.label}
           </option>
         ))}
       </select>

@@ -21,6 +21,39 @@
   gap: 0.75rem;
   flex-shrink: 0;
 }
+
+/* "X pedidos fora do layout aprovado" (FG) — clicável: aplica o filtro. */
+.scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.625rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  background: var(--surface-card);
+  color: var(--fg-cinza);
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.scope:hover {
+  border-color: var(--status-aguardando);
+  color: var(--status-aguardando);
+}
+.scope[aria-pressed="true"] {
+  border-color: var(--status-aguardando);
+  background: var(--amber-weak);
+  color: var(--status-aguardando);
+}
+.scopeCount {
+  font-size: 1.125rem;
+  font-weight: var(--fw-bold);
+  color: var(--status-aguardando);
+  font-variant-numeric: tabular-nums;
+}
+.scopeText {
+  font-size: 0.8125rem;
+  font-weight: var(--fw-semibold);
+}
 .bigPct {
   font-size: 1.625rem;
   font-weight: var(--fw-bold);
@@ -34,6 +67,10 @@
   font-weight: 600;
   color: var(--fg-cinza);
   white-space: nowrap;
+}
+.countExcluded {
+  font-weight: 500;
+  color: var(--fg-placeholder);
 }
 .barTrack {
   width: 9rem;
@@ -189,40 +226,104 @@
   background: var(--fg-vermelho);
 }
 
-/* ── Kanban board ─────────────────────────────────────────── */
+/* ── Kanban board (altura fixa, colunas com rolagem própria) ───
+   Altura FIXA, quase a tela toda: o board rola na horizontal com a barra no
+   rodapé (sempre visível, pois o board cabe na janela) e cada coluna rola os
+   próprios cards na vertical — o cabeçalho da coluna fica naturalmente fixo
+   no topo dela. Larguras em board-layout.ts (aplicadas inline): mínimo
+   legível por coluna; se não couber, o board rola, nunca espreme os cards.
+   Shift+roda e o gesto lateral do trackpad também rolam na horizontal. */
 .board {
-  display: flex;
-  align-items: flex-start;
-  gap: 1.125rem;
+  display: grid;
+  grid-template-rows: 100%; /* colunas ocupam a altura toda do board */
+  gap: 0.875rem;
+  height: calc(100dvh - 1.5rem);
+  min-height: 28rem;
   overflow-x: auto;
-  padding-bottom: 1rem;
+  overflow-y: hidden;
+  padding-bottom: 0.5rem;
+  /* gesto lateral no fim da rolagem não vira "voltar página" */
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fg-gray-300) transparent;
 }
+
+/* Coluna: cabeçalho fixo + corpo com rolagem própria. Cor/borda por estado
+   via variáveis (checklist, arraste por cima, recolhida). */
 .column {
-  flex: 0 0 20rem;
-  width: 20rem;
-  background: var(--surface-muted);
+  --col-bg: var(--surface-muted);
+  --col-line: var(--border-subtle);
+  --col-line-w: 1px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.375rem 0.375rem 0.5rem 0.75rem;
   border-radius: var(--radius-lg);
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
-  padding: 0.875rem;
+  background: var(--col-bg);
+  box-shadow: inset 0 0 0 var(--col-line-w) var(--col-line);
   transition: box-shadow 0.15s ease, background 0.15s ease;
 }
-.columnOver {
-  background: var(--pink-weak);
-  box-shadow: inset 0 0 0 2px var(--fg-rosa);
+.columnTop {
+  flex-shrink: 0;
+  padding: 0.5rem 0.375rem 0 0;
 }
+.columnOver {
+  --col-bg: var(--pink-weak);
+  --col-line: var(--fg-rosa);
+  --col-line-w: 2px;
+}
+/* "Não se aplica" recolhida: estreita, só contagem e botão "Mostrar". */
+.columnCollapsed {
+  --col-bg: var(--grey-weak);
+}
+.collapseBtn {
+  width: 100%;
+  height: 2rem;
+  border: 1.5px dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: 0.75rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-cinza);
+}
+.collapseBtn:hover:not(:disabled) {
+  border-color: var(--fg-gray-400);
+  color: var(--fg-bordo-ink);
+}
+.collapseBtn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.collapseLink {
+  margin-left: auto;
+  padding: 0 0.25rem;
+  border: none;
+  background: none;
+  font-size: 0.6875rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-cinza);
+}
+.collapseLink:hover {
+  color: var(--fg-vermelho);
+  text-decoration: underline;
+}
+
 /* Durante o arraste: coluna que recusa este card (checklist só sai para
-   "Feito"/"Não possível"; ponto avulso nunca entra no checklist). */
+   "Feito"/"Não possível"/"Não se aplica"; avulso nunca entra no checklist). */
 .columnBlocked {
   opacity: 0.45;
 }
 
 /* ── Coluna do checklist padrão da FG (em destaque) ───────── */
 .columnChecklist {
-  background: var(--bordo-weak);
-  box-shadow: inset 0 0 0 2px var(--fg-vermelho);
+  --col-bg: var(--bordo-weak);
+  --col-line: var(--fg-vermelho);
+  --col-line-w: 2px;
 }
 .columnChecklist.columnOver {
-  background: var(--pink-weak);
+  --col-bg: var(--pink-weak);
+  --col-line: var(--fg-rosa);
 }
 .columnChecklist .columnLabel {
   color: var(--fg-vermelho);
@@ -239,7 +340,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.375rem;
-  padding: 0 0.25rem 0.875rem;
+  padding: 0 0.25rem 0.75rem;
 }
 .checklistCount {
   font-size: 0.6875rem;
@@ -253,7 +354,8 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.25rem 0.25rem 0.875rem;
+  min-width: 0;
+  padding: 0.25rem 0.25rem 0.75rem;
 }
 .columnDot {
   width: 0.5625rem;
@@ -261,7 +363,12 @@
   border-radius: 50%;
   flex-shrink: 0;
 }
+/* Sempre em uma linha, sem corte: a largura mínima da coluna acompanha o
+   cabeçalho (ver board-layout.ts). */
 .columnLabel {
+  flex-shrink: 0;
+  white-space: nowrap;
+  line-height: 1.2;
   font-size: 0.875rem;
   font-weight: var(--fw-bold);
   letter-spacing: var(--tracking-snug);
@@ -283,26 +390,25 @@
   font-variant-numeric: tabular-nums;
 }
 .columnBody {
+  /* ocupa o resto da altura da coluna e rola os próprios cards */
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  /* Os cards não definem a largura da coluna (a trilha é `min-content`,
+     guiada pelo cabeçalho + piso — ver board-layout.ts). */
+  contain: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  min-height: 4rem;
-  /* Cada coluna rola sozinha: dá pra descer até o último card da coluna
-     sem rolar o Kanban/página inteira. Piso de 18rem em telas baixas. */
-  max-height: max(18rem, calc(100vh - 23rem));
+  gap: 0.625rem;
   overflow-y: auto;
-  /* respiro p/ a sombra do card e a barra de rolagem não colarem */
+  /* respiro p/ a sombra do card e a barra não colarem */
   padding: 0.125rem 0.375rem 0.25rem 0.125rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fg-gray-300) transparent;
 }
-.columnBody::-webkit-scrollbar {
-  width: 8px;
-}
-.columnBody::-webkit-scrollbar-thumb {
-  background: var(--fg-gray-300);
-  border-radius: var(--radius-pill);
-}
-.columnBody::-webkit-scrollbar-track {
-  background: transparent;
+/* cards não encolhem dentro da coluna com rolagem */
+.columnBody > * {
+  flex-shrink: 0;
 }
 .columnEmpty {
   display: flex;
@@ -325,10 +431,12 @@
   overflow: hidden;
   box-shadow: var(--shadow-sm);
 }
+/* Coluna "Página" com 11rem: cabe "Categoria/Departamento" (a maior de
+   CATEGORIES) sem invadir a vizinha; o selo ainda corta com "…" por garantia. */
 .listHead,
 .listRow {
   display: grid;
-  grid-template-columns: 3rem 1fr 8rem 11rem 12rem 4.25rem;
+  grid-template-columns: 3rem minmax(0, 1fr) 11rem 11rem 12rem 4.25rem;
   gap: 0.75rem;
   align-items: center;
   padding: 0.875rem 1.25rem;
@@ -342,13 +450,53 @@
   text-transform: uppercase;
   color: var(--fg-cinza);
 }
-/* FG ganha a coluna "Figma" (de/para) entre Página e Status. */
+/* FG ganha a coluna "Figma" (de/para) entre Página e Status e a coluna
+   "Correção" (responsável) depois do Status. */
 .listWithFigma .listHead,
 .listWithFigma .listRow {
-  grid-template-columns: 3rem 1fr 8rem 3.5rem 11rem 12rem 4.25rem;
+  grid-template-columns: 3rem minmax(0, 1fr) 11rem 3.5rem 11rem 9rem 10.5rem 4.25rem;
+}
+.listAssignee {
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--fg-placeholder);
+}
+/* Prioridade + dispositivo antes do título. */
+.listTriage {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-right: 0.4rem;
+  vertical-align: 1px;
 }
 .listRow {
   border-bottom: 1px solid var(--fg-gray-200);
+  cursor: pointer; /* clicar na linha abre o detalhe */
+  transition: background 0.14s ease;
+}
+.listRow:hover {
+  background: var(--surface-muted);
+}
+.listRow:has(.listTitleBtn:focus-visible) {
+  outline: 2px solid var(--fg-rosa);
+  outline-offset: -2px;
+}
+/* Selo da página: mesmo visual do Pill, mas preso à largura da coluna. */
+.listCategory {
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.3rem 0.75rem;
+  border-radius: var(--radius-pill);
+  background: var(--bordo-weak);
+  color: var(--fg-vermelho);
+  font-size: var(--fs-text-sm);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-snug);
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .listRow:last-child {
   border-bottom: none;
@@ -370,6 +518,30 @@
   font-weight: var(--fw-semibold);
   letter-spacing: var(--tracking-snug);
   color: var(--fg-bordo-ink);
+}
+/* Contagem de comentários ao lado do título (como no card). */
+.listComments {
+  display: inline-flex;
+  margin-left: 0.5rem;
+  vertical-align: -1px;
+}
+/* Título = botão que abre o detalhe (visual de texto). */
+.listTitleBtn {
+  display: inline;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.listTitleBtn:hover,
+.listTitleBtn:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 /* Selo do checklist padrão na vista em lista (espelha o do card). */
 .listChecklistTag {
@@ -393,8 +565,19 @@
   white-space: nowrap;
 }
 .listWhen {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
   font-size: 0.75rem;
   color: var(--fg-placeholder);
+}
+.listWhenName {
+  color: var(--fg-cinza);
+  font-weight: var(--fw-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .listActions {
   display: flex;

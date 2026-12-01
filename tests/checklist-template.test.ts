@@ -15,7 +15,7 @@ describe("parseChecklistItem", () => {
       })
     ).toEqual({
       ok: true,
-      value: { category: "SEO", title: "URL canônica.", subtitle: null },
+      value: { category: "SEO", title: "URL canônica.", subtitle: null, platforms: [], projectTypes: [] },
     });
   });
 
@@ -31,6 +31,8 @@ describe("parseChecklistItem", () => {
         category: "Geral",
         title: "LINKS COM ERROS",
         subtitle: "Use o drlinkcheck",
+        platforms: [],
+        projectTypes: [],
       },
     });
   });

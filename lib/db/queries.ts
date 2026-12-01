@@ -1,4 +1,4 @@
-import { eq, asc, desc, sql, and, isNull } from "drizzle-orm";
+import { eq, asc, desc, sql, and, isNull, inArray, notInArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
 import {
@@ -8,11 +8,28 @@ import {
   users,
   apiTokens,
   pointComments,
+  pointEvents,
+  projectReportLinks,
   checklistTemplateItems,
 } from "./schema";
-import type { PointStatus, Category } from "@/lib/constants";
-import type { ChecklistItemInput } from "@/lib/checklist-template";
+import {
+  CLOSED_STATUSES,
+  DONE_STATUSES,
+  EXCLUDED_STATUSES,
+  type PointStatus,
+  type Category,
+} from "@/lib/constants";
+import {
+  templateItemApplies,
+  type ChecklistItemInput,
+} from "@/lib/checklist-template";
 import type { Actor } from "@/lib/auth-guard";
+import { actorDisplayName } from "@/lib/point-audit";
+import { HIDDEN_USER_EMAILS } from "@/lib/hidden-users";
+import type { ProjectRole } from "@/lib/project-roles";
+import type { ProjectInfo } from "@/lib/project-fields";
+import type { Device, Priority } from "@/lib/point-fields";
+import type { PointEventInput, PointEventView } from "@/lib/point-events";
 
 /* ── Usuários ─────────────────────────────────────────────── */
 export async function upsertUser(u: {
@@ -29,13 +46,17 @@ export async function upsertUser(u: {
     });
 }
 
-/** Usuários FG (para o seletor de responsável). Ordenados por nome. */
+/**
+ * Usuários FG para o seletor de responsável, ordenados por nome. Contas que
+ * não são pessoas (`HIDDEN_USER_EMAILS`, ex.: "Smoke Test") ficam de fora.
+ */
 export async function listUsers(): Promise<
   { email: string; name: string }[]
 > {
   return db
     .select({ email: users.email, name: users.name })
     .from(users)
+    .where(notInArray(users.email, [...HIDDEN_USER_EMAILS]))
     .orderBy(asc(users.name));
 }
 
@@ -45,19 +66,30 @@ export interface ProjectWithProgress {
   name: string;
   createdAt: Date;
   createdBy: string;
-  responsibleEmail: string | null;
-  responsibleName: string | null;
+  platform: string | null;
+  devEmail: string | null;
+  atendimentoEmail: string | null;
+  devName: string | null;
+  atendimentoName: string | null;
   total: number;
   done: number;
   pct: number;
 }
 
+/**
+ * Agregados de progresso em SQL, montados das mesmas constantes de
+ * `calcProgress`: "não se aplica" sai do total; feito/não possível contam.
+ */
+const progressTotalSql = sql<number>`count(${projectPoints.id}) filter (where ${notInArray(projectPoints.status, [...EXCLUDED_STATUSES])})`;
+const progressDoneSql = sql<number>`count(${projectPoints.id}) filter (where ${inArray(projectPoints.status, [...DONE_STATUSES])})`;
+
 export async function listProjectsWithProgress(): Promise<
   ProjectWithProgress[]
 > {
-  const doneFilter = sql<number>`count(*) filter (where ${projectPoints.status} in ('feito','nao_possivel'))`;
-  const totalCount = sql<number>`count(${projectPoints.id})`;
-  const responsible = alias(users, "responsible_user");
+  const doneFilter = progressDoneSql;
+  const totalCount = progressTotalSql;
+  const devUser = alias(users, "dev_user");
+  const atendimentoUser = alias(users, "atendimento_user");
 
   const rows = await db
     .select({
@@ -65,15 +97,19 @@ export async function listProjectsWithProgress(): Promise<
       name: projects.name,
       createdAt: projects.createdAt,
       createdBy: projects.createdBy,
-      responsibleEmail: projects.responsibleEmail,
-      responsibleName: responsible.name,
+      platform: projects.platform,
+      devEmail: projects.devEmail,
+      atendimentoEmail: projects.atendimentoEmail,
+      devName: devUser.name,
+      atendimentoName: atendimentoUser.name,
       total: totalCount,
       done: doneFilter,
     })
     .from(projects)
     .leftJoin(projectPoints, eq(projectPoints.projectId, projects.id))
-    .leftJoin(responsible, eq(projects.responsibleEmail, responsible.email))
-    .groupBy(projects.id, responsible.name)
+    .leftJoin(devUser, eq(projects.devEmail, devUser.email))
+    .leftJoin(atendimentoUser, eq(projects.atendimentoEmail, atendimentoUser.email))
+    .groupBy(projects.id, devUser.name, atendimentoUser.name)
     .orderBy(desc(projects.createdAt));
 
   return rows.map((r) => {
@@ -96,10 +132,7 @@ export async function getProjectProgress(
   projectId: string
 ): Promise<{ total: number; done: number }> {
   const [row] = await db
-    .select({
-      total: sql<number>`count(${projectPoints.id})`,
-      done: sql<number>`count(*) filter (where ${projectPoints.status} in ('feito','nao_possivel'))`,
-    })
+    .select({ total: progressTotalSql, done: progressDoneSql })
     .from(projectPoints)
     .where(eq(projectPoints.projectId, projectId));
   return { total: Number(row?.total ?? 0), done: Number(row?.done ?? 0) };
@@ -121,28 +154,26 @@ export async function getProject(id: string) {
 }
 
 /**
- * Define (ou remove) o responsável pelo projeto. `email` null desatribui.
- * A validação de que o e-mail existe em `users` fica na action que chama.
+ * Define (ou remove) o Dev ou o Atendimento do projeto. `email` null
+ * desatribui. A validação de que o e-mail existe em `users` fica na action.
  */
-export async function setProjectResponsible(
+export async function setProjectRole(
   projectId: string,
+  role: ProjectRole,
   email: string | null
 ) {
   await db
     .update(projects)
-    .set({ responsibleEmail: email })
+    .set(role === "dev" ? { devEmail: email } : { atendimentoEmail: email })
     .where(eq(projects.id, projectId));
 }
 
 /**
- * Grava os links de Figma e Admin do projeto (null remove). Os valores já
- * chegam normalizados por `normalizeProjectUrl` na action que chama.
+ * Grava plataforma e links do projeto (null remove). Os valores já chegam
+ * validados por `parseProjectInfo` na action que chama.
  */
-export async function setProjectLinks(
-  projectId: string,
-  links: { figmaUrl: string | null; adminUrl: string | null }
-) {
-  await db.update(projects).set(links).where(eq(projects.id, projectId));
+export async function setProjectInfo(projectId: string, info: ProjectInfo) {
+  await db.update(projects).set(info).where(eq(projects.id, projectId));
 }
 
 /** True se o e-mail corresponde a um usuário FG existente. */
@@ -163,15 +194,21 @@ export async function getProjectPoint(pointId: string) {
 }
 
 /**
- * Ponto enriquecido com o nome de exibição do autor/editor quando for um
- * ator externo (resolvido via JOIN com project_shares). Para atores FG, os
- * campos *DisplayName vêm null (a UI cai no e-mail).
+ * Ponto enriquecido com nome/avatar de quem criou e de quem alterou por
+ * último: `share.displayName` para o ator externo, `users.name` para FG (com
+ * a parte local do e-mail como último recurso) — ver `actorDisplayName`.
+ * `wasUpdated` = houve alteração depois da criação (ver lib/point-audit.ts).
  */
 export type ProjectPointWithActor = typeof projectPoints.$inferSelect & {
-  createdByDisplayName: string | null;
-  updatedByDisplayName: string | null;
+  createdByName: string | null;
+  createdByAvatarUrl: string | null;
+  updatedByName: string | null;
   updatedByAvatarUrl: string | null;
+  wasUpdated: boolean;
   commentCount: number;
+  /** Responsável pela correção (users.name) — null para o externo. */
+  assigneeName: string | null;
+  assigneeAvatarUrl: string | null;
 };
 
 /**
@@ -183,7 +220,12 @@ export type ProjectPointWithActor = typeof projectPoints.$inferSelect & {
  *
  * `created_by`/`updated_by` são polimórficos (e-mail FG ou share.id uuid);
  * o cast `::text` no JOIN permite casar o uuid do share sem erro de tipo
- * (e-mails simplesmente não casam com nenhum uuid → DisplayName null).
+ * (e-mails simplesmente não casam com nenhum uuid → nome do share null).
+ *
+ * `wasUpdated`: `updated_by` só é gravado em alterações (criar não conta).
+ * Pontos do checklist criados antes dessa regra têm o criador do projeto em
+ * `updated_by`, mas `updated_at` idêntico ao `created_at` do projeto (os dois
+ * inserts vão no mesmo `db.batch`) — esses também contam como não alterados.
  */
 export async function getProjectPoints(
   projectId: string,
@@ -191,7 +233,9 @@ export async function getProjectPoints(
 ): Promise<ProjectPointWithActor[]> {
   const createdByShare = alias(projectShares, "created_by_share");
   const updatedByShare = alias(projectShares, "updated_by_share");
+  const createdByUser = alias(users, "created_by_user");
   const updatedByUser = alias(users, "updated_by_user");
+  const assigneeUser = alias(users, "assignee_user");
 
   const rows = await db
     .select({
@@ -211,12 +255,23 @@ export async function getProjectPoints(
       isDefault: projectPoints.isDefault,
       inFigma: projectPoints.inFigma,
       updatedBy: projectPoints.updatedBy,
-      createdByDisplayName: createdByShare.displayName,
-      updatedByDisplayName: updatedByShare.displayName,
+      assigneeEmail: projectPoints.assigneeEmail,
+      priority: projectPoints.priority,
+      device: projectPoints.device,
+      reopenCount: projectPoints.reopenCount,
+      assigneeName: assigneeUser.name,
+      assigneeAvatarUrl: assigneeUser.avatarUrl,
+      createdByShareName: createdByShare.displayName,
+      createdByUserName: createdByUser.name,
+      createdByAvatarUrl: createdByUser.avatarUrl,
+      updatedByShareName: updatedByShare.displayName,
+      updatedByUserName: updatedByUser.name,
       updatedByAvatarUrl: updatedByUser.avatarUrl,
+      wasUpdated: sql<boolean>`(${projectPoints.updatedBy} is not null and not (${projectPoints.isDefault} and ${projectPoints.updatedAt} <= ${projects.createdAt}))`,
       commentCount: sql<number>`(select count(*)::int from ${pointComments} where ${pointComments.pointId} = ${projectPoints.id})`,
     })
     .from(projectPoints)
+    .innerJoin(projects, eq(projects.id, projectPoints.projectId))
     .leftJoin(
       createdByShare,
       sql`${projectPoints.createdBy} = ${createdByShare.id}::text`
@@ -225,7 +280,9 @@ export async function getProjectPoints(
       updatedByShare,
       sql`${projectPoints.updatedBy} = ${updatedByShare.id}::text`
     )
+    .leftJoin(createdByUser, eq(projectPoints.createdBy, createdByUser.email))
     .leftJoin(updatedByUser, eq(projectPoints.updatedBy, updatedByUser.email))
+    .leftJoin(assigneeUser, eq(projectPoints.assigneeEmail, assigneeUser.email))
     .where(
       actor.type === "fg"
         ? eq(projectPoints.projectId, projectId)
@@ -236,10 +293,33 @@ export async function getProjectPoints(
     )
     .orderBy(asc(projectPoints.displayOrder));
 
-  // "Previsto no Figma" é marcação interna da FG: nem chega ao externo.
-  return actor.type === "fg"
-    ? rows
-    : rows.map((r) => ({ ...r, inFigma: false }));
+  return rows.map(
+    ({
+      createdByShareName,
+      createdByUserName,
+      updatedByShareName,
+      updatedByUserName,
+      ...r
+    }) => ({
+      ...r,
+      createdByName: actorDisplayName(
+        r.createdBy,
+        createdByShareName,
+        createdByUserName
+      ),
+      updatedByName: actorDisplayName(
+        r.updatedBy,
+        updatedByShareName,
+        updatedByUserName
+      ),
+      // Marcações internas da FG nem chegam ao externo: "Previsto no Figma" e
+      // o responsável pela correção (prioridade/dispositivo ele vê).
+      inFigma: actor.type === "fg" ? r.inFigma : false,
+      assigneeEmail: actor.type === "fg" ? r.assigneeEmail : null,
+      assigneeName: actor.type === "fg" ? r.assigneeName : null,
+      assigneeAvatarUrl: actor.type === "fg" ? r.assigneeAvatarUrl : null,
+    })
+  );
 }
 
 /* ── Criar projeto já com o checklist padrão ───────────────
@@ -248,24 +328,31 @@ export async function getProjectPoints(
    que os dois inserts caibam num único `db.batch()` — o driver neon-http não
    suporta `db.transaction()`, mas o batch vai numa só requisição
    transacional, então nunca sobra projeto sem pontos (nem pontos sem
-   projeto). */
+   projeto). Só entram os itens que valem para a plataforma e o tipo do
+   projeto (`templateItemApplies`; sem plataforma/tipo informado = todos). */
 export async function createProject(
   name: string,
   createdBy: string,
-  // A extensão (/api/ext/projects) cria sem links; a UI pode mandar ambos.
-  links: { figmaUrl: string | null; adminUrl: string | null } = {
-    figmaUrl: null,
-    adminUrl: null,
-  }
+  // A extensão (/api/ext/projects) cria só com nome; a UI manda plataforma,
+  // tipo, links e responsáveis (já validados na action).
+  extra: Partial<ProjectInfo> & {
+    devEmail?: string | null;
+    atendimentoEmail?: string | null;
+  } = {}
 ): Promise<string> {
   const id = crypto.randomUUID();
-  const template = await listChecklistTemplate();
+  const template = (await listChecklistTemplate()).filter((item) =>
+    templateItemApplies(item, {
+      platform: extra.platform ?? null,
+      projectType: extra.projectType ?? null,
+    })
+  );
   const insertProject = db
     .insert(projects)
-    .values({ id, name, createdBy, ...links });
+    .values({ id, name, createdBy, ...extra });
 
-  // Template vazio (todos os itens removidos na aba Checklist FG): o projeto
-  // nasce sem pontos — o Drizzle não aceita insert com lista vazia.
+  // Nenhum item aplicável (ou template vazio): o projeto nasce sem pontos —
+  // o Drizzle não aceita insert com lista vazia.
   if (template.length === 0) {
     await insertProject;
     return id;
@@ -284,7 +371,8 @@ export async function createProject(
         createdByIsExternal: false,
         // Marca a origem: estes são os únicos pontos da coluna "Checklist FG".
         isDefault: true,
-        updatedBy: createdBy,
+        // updated_by fica nulo: criar não é alterar ("Atualizado por" só
+        // aparece depois de uma mudança real — ver lib/point-audit.ts).
       }))
     ),
   ]);
@@ -303,15 +391,90 @@ export async function updateProjectPoint(
     errorImageUrl?: string | null;
     notes?: string | null;
     inFigma?: boolean;
+    priority?: Priority | null;
+    device?: Device | null;
+    assigneeEmail?: string | null;
   },
-  updatedBy: string
+  updatedBy: string,
+  /**
+   * Histórico: o evento vai no MESMO `db.batch` da alteração (uma
+   * requisição transacional — neon-http não tem `db.transaction()`), então
+   * nunca há alteração sem registro nem registro sem alteração.
+   * `incrementReopen` soma 1 ao contador de reaberturas no mesmo UPDATE.
+   */
+  history?: {
+    event: PointEventInput;
+    actor: { id: string; isExternal: boolean };
+    incrementReopen?: boolean;
+  }
 ) {
-  const [row] = await db
+  const update = db
     .update(projectPoints)
-    .set({ ...patch, updatedBy, updatedAt: new Date() })
+    .set({
+      ...patch,
+      ...(history?.incrementReopen
+        ? { reopenCount: sql`${projectPoints.reopenCount} + 1` }
+        : {}),
+      updatedBy,
+      updatedAt: new Date(),
+    })
     .where(eq(projectPoints.id, pointId))
     .returning();
-  return row ?? null;
+
+  if (!history) {
+    const [row] = await update;
+    return row ?? null;
+  }
+
+  const [rows] = await db.batch([
+    update,
+    db.insert(pointEvents).values({
+      pointId,
+      type: history.event.type,
+      data: history.event.data,
+      actorId: history.actor.id,
+      actorIsExternal: history.actor.isExternal,
+    }),
+  ]);
+  return rows[0] ?? null;
+}
+
+/** Linha do tempo do ponto: eventos com o nome do ator (FG ou externo). */
+export async function listPointEvents(pointId: string): Promise<PointEventView[]> {
+  const actorShare = alias(projectShares, "event_actor_share");
+  const actorUser = alias(users, "event_actor_user");
+  const rows = await db
+    .select({
+      id: pointEvents.id,
+      type: pointEvents.type,
+      data: pointEvents.data,
+      createdAt: pointEvents.createdAt,
+      actorId: pointEvents.actorId,
+      shareName: actorShare.displayName,
+      userName: actorUser.name,
+    })
+    .from(pointEvents)
+    .leftJoin(actorUser, eq(pointEvents.actorId, actorUser.email))
+    .leftJoin(actorShare, sql`${pointEvents.actorId} = ${actorShare.id}::text`)
+    .where(eq(pointEvents.pointId, pointId))
+    .orderBy(asc(pointEvents.createdAt));
+
+  return rows.map((r) => ({
+    id: r.id,
+    type: r.type,
+    data: r.data,
+    createdAt: r.createdAt,
+    actorName: actorDisplayName(r.actorId, r.shareName, r.userName) ?? "Alguém",
+  }));
+}
+
+/** Nome de um usuário FG (para gravar no evento de atribuição). */
+export async function getUserName(email: string): Promise<string | null> {
+  const [row] = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.email, email));
+  return row?.name ?? null;
 }
 
 /**
@@ -339,6 +502,9 @@ export async function addProjectPoint(
     displayOrder: number;
     errorImageUrl?: string | null;
     inFigma?: boolean;
+    priority?: Priority | null;
+    device?: Device | null;
+    assigneeEmail?: string | null;
   },
   /** Autor: `id` = e-mail FG ou share.id; `isExternal` marca a origem. */
   author: { id: string; isExternal: boolean }
@@ -350,7 +516,7 @@ export async function addProjectPoint(
       ...data,
       createdBy: author.id,
       createdByIsExternal: author.isExternal,
-      updatedBy: author.id,
+      // updated_by nulo até a 1ª alteração ("Criado por" na UI).
     })
     .returning();
   return row;
@@ -544,6 +710,10 @@ export async function createExtensionCard(
     title: string;
     description: string | null;
     errorImageUrl: string;
+    // Triagem opcional (a extensão atual não envia → null).
+    priority?: Priority | null;
+    device?: Device | null;
+    assigneeEmail?: string | null;
   },
   createdBy: string
 ) {
@@ -558,10 +728,13 @@ export async function createExtensionCard(
       displayOrder,
       status: "pendente",
       errorImageUrl: data.errorImageUrl,
+      priority: data.priority ?? null,
+      device: data.device ?? null,
+      assigneeEmail: data.assigneeEmail ?? null,
       createdBy,
       createdByIsExternal: false,
       createdViaExtension: true,
-      updatedBy: createdBy,
+      // updated_by nulo até a 1ª alteração ("Criado por" na UI).
     })
     .returning();
   return row;
@@ -694,4 +867,243 @@ export async function getPointComment(id: string) {
 /** Exclui um comentário. */
 export async function deletePointComment(id: string) {
   await db.delete(pointComments).where(eq(pointComments.id, id));
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Relatório de QA
+   ══════════════════════════════════════════════════════════════ */
+
+/**
+ * Todos os comentários dos pontos de um projeto, numa consulta só (o
+ * relatório lista todos — evita uma consulta por ponto). Agrupados por
+ * ponto, mais antigos primeiro.
+ */
+export async function listProjectComments(
+  projectId: string
+): Promise<Map<string, PointCommentView[]>> {
+  const authorShare = alias(projectShares, "report_comment_share");
+  const rows = await db
+    .select({
+      id: pointComments.id,
+      pointId: pointComments.pointId,
+      body: pointComments.body,
+      createdAt: pointComments.createdAt,
+      authorId: pointComments.authorId,
+      authorIsExternal: pointComments.authorIsExternal,
+      fgName: users.name,
+      fgAvatar: users.avatarUrl,
+      extName: authorShare.displayName,
+    })
+    .from(pointComments)
+    .innerJoin(projectPoints, eq(projectPoints.id, pointComments.pointId))
+    .leftJoin(users, eq(pointComments.authorId, users.email))
+    .leftJoin(authorShare, sql`${pointComments.authorId} = ${authorShare.id}::text`)
+    .where(eq(projectPoints.projectId, projectId))
+    .orderBy(asc(pointComments.createdAt));
+
+  const byPoint = new Map<string, PointCommentView[]>();
+  for (const r of rows) {
+    const list = byPoint.get(r.pointId) ?? [];
+    list.push({
+      id: r.id,
+      body: r.body,
+      createdAt: r.createdAt,
+      authorId: r.authorId,
+      authorIsExternal: r.authorIsExternal,
+      authorName: actorDisplayName(r.authorId, r.extName, r.fgName) ?? "Desconhecido",
+      authorAvatar: r.authorIsExternal ? null : r.fgAvatar ?? null,
+    });
+    byPoint.set(r.pointId, list);
+  }
+  return byPoint;
+}
+
+/** Cria um link público do relatório (já com o hash do token). */
+export async function createReportLink(data: {
+  projectId: string;
+  tokenHash: string;
+  options: Record<string, unknown>;
+  createdBy: string;
+}) {
+  const [row] = await db.insert(projectReportLinks).values(data).returning();
+  return row;
+}
+
+/** Links do relatório de um projeto (ativos e revogados), mais novos primeiro. */
+export async function listReportLinks(projectId: string) {
+  return db
+    .select()
+    .from(projectReportLinks)
+    .where(eq(projectReportLinks.projectId, projectId))
+    .orderBy(desc(projectReportLinks.createdAt));
+}
+
+/** Link ATIVO pelo hash do token (a página pública confere a cada acesso). */
+export async function getReportLinkByTokenHash(tokenHash: string) {
+  const [row] = await db
+    .select()
+    .from(projectReportLinks)
+    .where(
+      and(
+        eq(projectReportLinks.tokenHash, tokenHash),
+        isNull(projectReportLinks.revokedAt)
+      )
+    );
+  return row ?? null;
+}
+
+/** Revoga um link do relatório (só se for deste projeto e ainda ativo). */
+export async function revokeReportLink(projectId: string, linkId: string) {
+  await db
+    .update(projectReportLinks)
+    .set({ revokedAt: new Date() })
+    .where(
+      and(
+        eq(projectReportLinks.id, linkId),
+        eq(projectReportLinks.projectId, projectId),
+        isNull(projectReportLinks.revokedAt)
+      )
+    );
+}
+
+/**
+ * Mantém `projects.completed_at`: marca a data em que o projeto chegou a
+ * 100% (preserva a primeira) e limpa se ele deixar de estar completo. Um
+ * UPDATE só, com o progresso calculado no próprio SQL (mesmas regras de
+ * `calcProgress`). Chamado depois de mudar status, criar ou excluir ponto.
+ */
+export async function syncProjectCompletion(projectId: string) {
+  const total = sql`(select count(*) from ${projectPoints} where ${projectPoints.projectId} = ${projectId} and ${notInArray(projectPoints.status, [...EXCLUDED_STATUSES])})`;
+  const done = sql`(select count(*) from ${projectPoints} where ${projectPoints.projectId} = ${projectId} and ${inArray(projectPoints.status, [...DONE_STATUSES])})`;
+  await db
+    .update(projects)
+    .set({
+      completedAt: sql`case when ${total} > 0 and ${done} = ${total} then coalesce(${projects.completedAt}, now()) else null end`,
+    })
+    .where(eq(projects.id, projectId));
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Painel geral (/painel)
+   ══════════════════════════════════════════════════════════════ */
+
+export interface DashboardProject {
+  id: string;
+  name: string;
+  createdAt: Date;
+  completedAt: Date | null;
+  devName: string | null;
+  total: number;
+  done: number;
+  open: number;
+  pct: number;
+  lastPointUpdate: Date | null;
+  lastComment: Date | null;
+  lastEvent: Date | null;
+}
+
+/**
+ * Dados do painel em poucas consultas agregadas (sem N+1): projetos com
+ * progresso, abertos e últimas atividades; abertos por responsável pela
+ * correção; pontos por página. "Aberto" = não resolvido (fora de
+ * CLOSED_STATUSES).
+ */
+export async function getDashboardData() {
+  const closed = [...CLOSED_STATUSES];
+  const devUser = alias(users, "dash_dev_user");
+  const assignee = alias(users, "dash_assignee");
+
+  const [projectRows, commentRows, eventRows, byAssignee, byCategory] = await Promise.all([
+    db
+      .select({
+        id: projects.id,
+        name: projects.name,
+        createdAt: projects.createdAt,
+        completedAt: projects.completedAt,
+        devName: devUser.name,
+        total: progressTotalSql,
+        done: progressDoneSql,
+        open: sql<number>`count(${projectPoints.id}) filter (where ${notInArray(projectPoints.status, closed)})`,
+        lastPointUpdate: sql<Date | null>`max(${projectPoints.updatedAt})`,
+      })
+      .from(projects)
+      .leftJoin(projectPoints, eq(projectPoints.projectId, projects.id))
+      .leftJoin(devUser, eq(projects.devEmail, devUser.email))
+      .groupBy(projects.id, devUser.name)
+      .orderBy(asc(projects.name)),
+    db
+      .select({
+        projectId: projectPoints.projectId,
+        last: sql<Date | null>`max(${pointComments.createdAt})`,
+      })
+      .from(pointComments)
+      .innerJoin(projectPoints, eq(projectPoints.id, pointComments.pointId))
+      .groupBy(projectPoints.projectId),
+    db
+      .select({
+        projectId: projectPoints.projectId,
+        last: sql<Date | null>`max(${pointEvents.createdAt})`,
+      })
+      .from(pointEvents)
+      .innerJoin(projectPoints, eq(projectPoints.id, pointEvents.pointId))
+      .groupBy(projectPoints.projectId),
+    db
+      .select({
+        email: projectPoints.assigneeEmail,
+        name: assignee.name,
+        open: sql<number>`count(*)`,
+      })
+      .from(projectPoints)
+      .leftJoin(assignee, eq(projectPoints.assigneeEmail, assignee.email))
+      .where(notInArray(projectPoints.status, closed))
+      .groupBy(projectPoints.assigneeEmail, assignee.name)
+      .orderBy(desc(sql`count(*)`)),
+    db
+      .select({
+        category: projectPoints.category,
+        total: sql<number>`count(*)`,
+        open: sql<number>`count(*) filter (where ${notInArray(projectPoints.status, closed)})`,
+      })
+      .from(projectPoints)
+      .groupBy(projectPoints.category)
+      .orderBy(desc(sql`count(*)`)),
+  ]);
+
+  const lastComment = new Map(commentRows.map((r) => [r.projectId, r.last]));
+  const lastEvent = new Map(eventRows.map((r) => [r.projectId, r.last]));
+  // O driver HTTP devolve agregados como string — normaliza números/datas.
+  const toDate = (d: unknown) => (d ? new Date(d as string) : null);
+
+  const projectsData: DashboardProject[] = projectRows.map((r) => {
+    const total = Number(r.total);
+    const done = Number(r.done);
+    return {
+      id: r.id,
+      name: r.name,
+      createdAt: r.createdAt,
+      completedAt: r.completedAt,
+      devName: r.devName,
+      total,
+      done,
+      open: Number(r.open),
+      pct: total === 0 ? 0 : Math.round((done / total) * 100),
+      lastPointUpdate: toDate(r.lastPointUpdate),
+      lastComment: toDate(lastComment.get(r.id)),
+      lastEvent: toDate(lastEvent.get(r.id)),
+    };
+  });
+
+  return {
+    projects: projectsData,
+    openByAssignee: byAssignee.map((r) => ({
+      email: r.email,
+      name: r.name,
+      open: Number(r.open),
+    })),
+    byCategory: byCategory.map((r) => ({
+      category: r.category,
+      total: Number(r.total),
+      open: Number(r.open),
+    })),
+  };
 }

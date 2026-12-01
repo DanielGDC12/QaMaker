@@ -1,4 +1,10 @@
 import { CATEGORIES, type Category } from "@/lib/constants";
+import {
+  isPlatform,
+  isProjectType,
+  type Platform,
+  type ProjectType,
+} from "@/lib/project-fields";
 
 /**
  * Checklist FG — regras do template dos itens fixos (tabela
@@ -14,6 +20,10 @@ export interface ChecklistItemInput {
   category: Category;
   title: string;
   subtitle: string | null;
+  /** Plataformas em que o item vale (vazio = todas). */
+  platforms: Platform[];
+  /** Tipos de projeto em que o item vale (vazio = todos). */
+  projectTypes: ProjectType[];
 }
 
 export type ParsedChecklistItem =
@@ -25,6 +35,8 @@ export function parseChecklistItem(raw: {
   category: string;
   title: string;
   subtitle: string;
+  platforms?: readonly string[];
+  projectTypes?: readonly string[];
 }): ParsedChecklistItem {
   const category = raw.category as Category;
   const title = raw.title.trim();
@@ -41,7 +53,37 @@ export function parseChecklistItem(raw: {
       error: "Descrição muito longa (máximo 1000 caracteres).",
     };
 
-  return { ok: true, value: { category, title, subtitle: subtitle || null } };
+  const platforms = [...new Set(raw.platforms ?? [])];
+  if (!platforms.every(isPlatform)) return { ok: false, error: "Plataforma inválida." };
+  const projectTypes = [...new Set(raw.projectTypes ?? [])];
+  if (!projectTypes.every(isProjectType))
+    return { ok: false, error: "Tipo de projeto inválido." };
+
+  return {
+    ok: true,
+    value: { category, title, subtitle: subtitle || null, platforms, projectTypes },
+  };
+}
+
+/**
+ * O item do template vale para um projeto com esta plataforma e tipo? Lista
+ * vazia no item = vale para todos. Projeto sem plataforma (ou sem tipo)
+ * informado não filtra aquela dimensão — copia tudo, para não perder
+ * verificações por falta de cadastro.
+ */
+export function templateItemApplies(
+  item: { platforms: readonly string[]; projectTypes: readonly string[] },
+  project: { platform: string | null; projectType: string | null }
+): boolean {
+  const platformOk =
+    !project.platform ||
+    item.platforms.length === 0 ||
+    item.platforms.includes(project.platform);
+  const typeOk =
+    !project.projectType ||
+    item.projectTypes.length === 0 ||
+    item.projectTypes.includes(project.projectType);
+  return platformOk && typeOk;
 }
 
 /** Compara títulos ignorando caixa e espaços nas pontas (evita item duplicado). */

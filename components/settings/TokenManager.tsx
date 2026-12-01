@@ -7,6 +7,7 @@ import {
   revokeTokenAction,
   type CreateTokenState,
 } from "@/app/configuracoes/actions";
+import { formatDate } from "@/lib/format-date";
 import styles from "./TokenManager.module.css";
 
 interface TokenRow {
@@ -19,12 +20,7 @@ interface TokenRow {
 const initialState: CreateTokenState = {};
 
 function fmt(d: Date | null): string {
-  if (!d) return "nunca";
-  return new Date(d).toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
+  return d ? formatDate(d) : "nunca";
 }
 
 export function TokenManager({ tokens }: { tokens: TokenRow[] }) {

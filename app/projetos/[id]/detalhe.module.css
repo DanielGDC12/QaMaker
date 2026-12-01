@@ -1,6 +1,8 @@
+/* Página do projeto é fluida (100% da largura, sem o teto de 1400px das
+   outras telas): o Kanban tem 6 colunas e não pode espremer os cards. As
+   laterais (2rem) alinham com o cabeçalho do site. */
 .main {
-  max-width: var(--container-max);
-  margin: 0 auto;
+  width: 100%;
   padding: 2rem 2rem 4rem;
 }
 

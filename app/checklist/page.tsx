@@ -31,6 +31,8 @@ export default async function ChecklistPage() {
           title: i.title,
           subtitle: i.subtitle,
           displayOrder: i.displayOrder,
+          platforms: i.platforms,
+          projectTypes: i.projectTypes,
         }))}
       />
     </main>

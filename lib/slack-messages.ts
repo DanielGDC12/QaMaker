@@ -51,11 +51,94 @@ interface Base {
   actorName: string;
 }
 
-/** Status de um ponto mudou para "feito" ou "nao_possivel". */
+/**
+ * Ponto reprovado na validação e reaberto (volta para Iniciado). Vai para
+ * quem corrige (responsável pela correção, senão o Dev); link direto ao ponto.
+ */
+export function pointReopenedMessage(
+  p: Base & {
+    pointId: string;
+    pointTitle: string;
+    count: number;
+    reason: string | null;
+  }
+): SlackMessage {
+  const pointUrl = p.origin
+    ? `${projectUrl(p.origin, p.projectId)}?ponto=${encodeURIComponent(p.pointId)}`
+    : "";
+  const vezes = p.count > 1 ? ` (${p.count}ª vez)` : "";
+  return {
+    text: `“${p.pointTitle}” foi reaberto${vezes} em ${p.projectName}`,
+    blocks: [
+      section(
+        `*${p.projectName}* — ponto reaberto${vezes}\n` +
+          `“${p.pointTitle}” voltou para *Iniciado*\n` +
+          (p.reason ? `> ${p.reason.replace(/\n/g, "\n> ")}\n` : "") +
+          `_por ${p.actorName}_`
+      ),
+      ...(pointUrl
+        ? [
+            {
+              type: "context",
+              elements: [{ type: "mrkdwn", text: `<${pointUrl}|Abrir ponto →>` }],
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+/**
+ * Você foi definido como responsável pela correção de um ponto. O link abre
+ * o projeto já com o modal do ponto (?ponto=<id>).
+ */
+export function pointAssignedMessage(
+  p: Base & { pointId: string; pointTitle: string }
+): SlackMessage {
+  const pointUrl = p.origin
+    ? `${projectUrl(p.origin, p.projectId)}?ponto=${encodeURIComponent(p.pointId)}`
+    : "";
+  return {
+    text: `Você é o responsável pela correção de “${p.pointTitle}” em ${p.projectName}`,
+    blocks: [
+      section(
+        `*${p.projectName}* — novo ponto para você corrigir\n` +
+          `“${p.pointTitle}”\n` +
+          `_atribuído por ${p.actorName}_`
+      ),
+      ...(pointUrl
+        ? [
+            {
+              type: "context",
+              elements: [{ type: "mrkdwn", text: `<${pointUrl}|Abrir ponto →>` }],
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+/**
+ * Status de um ponto mudou para "aguardando_validacao" (o atendimento precisa
+ * validar e mover para Feito) ou para um status de conclusão.
+ */
 export function pointStatusChangedMessage(
   p: Base & { pointTitle: string; status: PointStatus }
 ): SlackMessage {
   const statusLabel = POINT_STATUS_META[p.status].label;
+  if (p.status === "aguardando_validacao") {
+    return {
+      text: `“${p.pointTitle}” aguarda validação em ${p.projectName}`,
+      blocks: [
+        section(
+          `*${p.projectName}* — aguardando validação\n` +
+            `“${p.pointTitle}” → *${statusLabel}*\n` +
+            `_por ${p.actorName}_ · valide e mova para *Feito*`
+        ),
+        ...linkBlock(p.origin, p.projectId),
+      ],
+    };
+  }
   const text = `“${p.pointTitle}” agora está *${statusLabel}* em ${p.projectName}`;
   return {
     text,

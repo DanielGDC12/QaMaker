@@ -1,0 +1,297 @@
+/* Relatório de QA — leitura na tela e impressão ("Salvar como PDF"). */
+.report {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 2rem 2rem 3rem;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--fg-ink);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 2px solid var(--fg-vermelho);
+}
+.logo {
+  width: 120px;
+  height: auto;
+  flex-shrink: 0;
+}
+.eyebrow {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-cinza);
+}
+.title {
+  margin-top: 0.15rem;
+  font-size: 1.75rem;
+  font-weight: var(--fw-bold);
+  color: var(--text-heading);
+}
+.meta {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--fg-cinza);
+}
+
+/* ── Resumo ─────────────────────────────────────────────── */
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin: 1.5rem 0 2rem;
+}
+.progress {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.35rem 0.875rem;
+}
+.pct {
+  grid-row: span 2;
+  font-size: 2.25rem;
+  font-weight: var(--fw-bold);
+  color: var(--fg-vermelho);
+  font-variant-numeric: tabular-nums;
+}
+.pctLabel {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--fg-cinza);
+}
+.bar {
+  height: 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--fg-gray-200);
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--status-feito);
+}
+.totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+  /* Cada tabela na própria altura (sem esticar as linhas da menor). */
+  align-items: start;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+.table caption {
+  text-align: left;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-cinza);
+  padding-bottom: 0.375rem;
+}
+.table th,
+.table td {
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--fg-gray-200);
+  text-align: left;
+}
+.table td,
+.table thead th {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.table thead th {
+  font-size: 0.6875rem;
+  color: var(--fg-placeholder);
+}
+.table tbody th {
+  font-weight: 600;
+  color: var(--fg-bordo-ink);
+}
+.dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+}
+
+/* ── Pontos ─────────────────────────────────────────────── */
+.group {
+  margin-top: 1.75rem;
+}
+.groupTitle {
+  font-size: 1rem;
+  font-weight: var(--fw-bold);
+  color: var(--fg-vermelho);
+  padding-bottom: 0.375rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.groupTitle span {
+  font-size: 0.75rem;
+  color: var(--fg-placeholder);
+}
+.point {
+  padding: 0.875rem 0;
+  border-bottom: 1px solid var(--fg-gray-200);
+}
+.pointHead {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.num {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--fg-gray-400);
+  font-variant-numeric: tabular-nums;
+}
+.pointTitle {
+  flex: 1;
+  font-size: 0.9375rem;
+  font-weight: var(--fw-semibold);
+  color: var(--fg-bordo-ink);
+}
+.status {
+  flex-shrink: 0;
+  padding: 0.15rem 0.55rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+}
+.badges:empty {
+  display: none;
+}
+.tag {
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--radius-pill);
+  background: var(--bordo-weak);
+  color: var(--fg-vermelho);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.assignee {
+  font-size: 0.75rem;
+  color: var(--fg-cinza);
+}
+.desc {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  line-height: var(--lh-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.shot {
+  display: block;
+  margin-top: 0.625rem;
+}
+.shot img {
+  max-width: 100%;
+  max-height: 22rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+.video {
+  display: inline-block;
+  margin-top: 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--fg-vermelho);
+}
+.comments {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.625rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--fg-gray-200);
+}
+.commentHead {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--fg-placeholder);
+}
+.commentHead strong {
+  color: var(--fg-bordo-ink);
+}
+.commentBody {
+  display: block;
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.scope {
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 2px solid var(--status-aguardando);
+}
+.scopeTitle {
+  font-size: 1.25rem;
+  font-weight: var(--fw-bold);
+  color: var(--status-aguardando);
+}
+.scopeSub {
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--fg-cinza);
+}
+.empty {
+  padding: 2rem 0;
+  text-align: center;
+  color: var(--fg-cinza);
+}
+.footer {
+  margin-top: 2rem;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--fg-placeholder);
+}
+
+/* ── Impressão / "Salvar como PDF" ──────────────────────── */
+@media print {
+  .report {
+    max-width: none;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+  }
+  /* não corta um ponto (nem título de página) entre duas folhas */
+  .point,
+  .table,
+  .progress {
+    break-inside: avoid;
+  }
+  .groupTitle,
+  .scopeTitle {
+    break-after: avoid;
+  }
+  .scope {
+    break-before: page;
+  }
+  .shot img {
+    max-height: 14rem;
+  }
+  /* links continuam clicáveis no PDF; não sublinha o print */
+  .shot {
+    text-decoration: none;
+  }
+}

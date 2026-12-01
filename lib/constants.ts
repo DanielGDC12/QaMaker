@@ -4,17 +4,38 @@
  */
 
 /* ── Status de um ponto de QA ─────────────────────────────── */
+// A ordem aqui é a do enum no Postgres (novos valores entram no fim — a
+// migração só faz ADD VALUE). A ordem de exibição é SELECTABLE_STATUSES /
+// BOARD_COLUMN_ORDER.
 export const POINT_STATUSES = [
   "pendente",
   "feito",
   "iniciado",
   "nao_possivel",
+  "aguardando_validacao",
+  "nao_se_aplica",
 ] as const;
 
 export type PointStatus = (typeof POINT_STATUSES)[number];
 
-/** Status que contam como "auditado" para o cálculo de progresso. */
+/** Status que contam como "auditado" (numerador do progresso). */
 export const DONE_STATUSES: readonly PointStatus[] = ["feito", "nao_possivel"];
+
+/**
+ * Status que saem do progresso (nem numerador nem denominador): o item não
+ * vale para esta loja (ex.: Login Google, reCAPTCHA, 301 sem migração).
+ * Diferente de "Não possível", que vale mas não pôde ser feito — e conta.
+ */
+export const EXCLUDED_STATUSES: readonly PointStatus[] = ["nao_se_aplica"];
+
+/**
+ * Status "resolvidos": o ponto do checklist padrão sai da coluna Checklist
+ * FG. Concluídos (DONE) + os que não se aplicam.
+ */
+export const CLOSED_STATUSES: readonly PointStatus[] = [
+  ...DONE_STATUSES,
+  ...EXCLUDED_STATUSES,
+];
 
 export const POINT_STATUS_META: Record<
   PointStatus,
@@ -23,26 +44,117 @@ export const POINT_STATUS_META: Record<
   pendente: { label: "Pendente", color: "var(--faint)", weak: "var(--bordo-weak)" },
   feito: { label: "Feito", color: "var(--status-feito)", weak: "var(--green-weak)" },
   iniciado: { label: "Iniciado", color: "var(--status-iniciado)", weak: "var(--pink-weak)" },
+  aguardando_validacao: {
+    label: "Aguardando validação",
+    color: "var(--status-aguardando)",
+    weak: "var(--amber-weak)",
+  },
   nao_possivel: {
     label: "Não possível",
     color: "var(--status-nao-possivel)",
     weak: "var(--grey-weak)",
   },
+  nao_se_aplica: {
+    label: "Não se aplica",
+    color: "var(--status-nao-se-aplica)",
+    weak: "var(--grey-weak)",
+  },
 };
 
-/** Opções selecionáveis no dropdown (não inclui "pendente", que é o estado inicial). */
+/**
+ * Opções do dropdown, na ordem do fluxo (não inclui "pendente", que é o
+ * estado inicial). Fluxo: Pendente → Iniciado (dev) → Aguardando validação →
+ * Feito (atendimento valida). "Não possível" e "Não se aplica" valem a
+ * qualquer momento.
+ */
 export const SELECTABLE_STATUSES: readonly PointStatus[] = [
-  "feito",
   "iniciado",
+  "aguardando_validacao",
+  "feito",
   "nao_possivel",
+  "nao_se_aplica",
 ];
+
+/* ── Reabertura ───────────────────────────────────────────────
+   Um ponto entregue ("Aguardando validação" ou "Feito") que volta para
+   "Iniciado"/"Pendente" foi reprovado: conta como reabertura (contador no
+   card, evento no histórico, aviso ao responsável) — pelo botão "Reabrir"
+   ou pelo dropdown/arraste, para o contador não ser contornado. */
+
+/** Status de entrega: de onde se pode reabrir. */
+export const DELIVERED_STATUSES: readonly PointStatus[] = [
+  "aguardando_validacao",
+  "feito",
+];
+
+export function canReopen(status: PointStatus): boolean {
+  return DELIVERED_STATUSES.includes(status);
+}
+
+/** A transição `from → to` é uma reabertura? */
+export function isReopening(from: PointStatus, to: PointStatus): boolean {
+  return canReopen(from) && (to === "iniciado" || to === "pendente");
+}
+
+/** O mínimo de um ponto para decidir transição, coluna e movimento. */
+export interface BoardPoint {
+  status: PointStatus;
+  /** Item do Checklist FG (cópia do template) — ver `project_points.is_default`. */
+  isDefault: boolean;
+}
+
+/**
+ * Regra de fluxo (vale no arraste, no dropdown e no servidor): ponto avulso
+ * (correção do dev) só vai para "Feito" a partir de "Aguardando validação" —
+ * o atendimento valida o que o dev entregou. Item do Checklist FG
+ * (`isDefault`) é verificação do próprio auditor e pode ir direto para
+ * "Feito". Qualquer outra transição é livre (inclusive voltar etapas e ir
+ * para "Não possível"). Mudar para o próprio status é no-op, não erro.
+ */
+export function canSetStatus(point: BoardPoint, to: PointStatus): boolean {
+  if (point.status === to) return true;
+  if (to === "feito") return point.isDefault || point.status === "aguardando_validacao";
+  return true;
+}
+
+export const FEITO_REQUIRES_VALIDATION_MESSAGE =
+  "Para marcar como Feito, o ponto precisa passar por Aguardando validação.";
+
+/**
+ * Opções do dropdown de status a partir do ponto: os selecionáveis (Feito
+ * desabilitado no ponto avulso fora de "Aguardando validação" — ver
+ * `canSetStatus`) e, se o ponto já saiu de "pendente", a opção de desfazer.
+ * A coluna resultante segue `boardColumnOf` — ponto do checklist que volta a
+ * "pendente" retorna à coluna Checklist FG; ponto avulso, à coluna Pendente.
+ */
+export function statusMenuOptions(
+  point: BoardPoint
+): { value: PointStatus; label: string; disabled: boolean }[] {
+  const current = point.status;
+  const options = SELECTABLE_STATUSES.map((s) => {
+    const disabled = !canSetStatus(point, s);
+    return {
+      value: s,
+      label: disabled
+        ? `${POINT_STATUS_META[s].label} (após validação)`
+        : POINT_STATUS_META[s].label,
+      disabled,
+    };
+  });
+  if (current !== "pendente") {
+    options.push({ value: "pendente", label: "Voltar para pendente", disabled: false });
+  }
+  return options;
+}
 
 /* ── Colunas do Kanban ────────────────────────────────────────
    O board NÃO é 1:1 com o status: o checklist padrão da FG
    (`project_points.is_default`, cópia de checklist_template_items) fica retido
-   numa coluna própria — "Checklist FG" — enquanto não for auditado. Só os
-   status de conclusão (DONE_STATUSES) tiram o ponto de lá; "iniciado" muda
-   apenas o pill do card. Pontos criados à mão nunca entram nessa coluna. */
+   numa coluna própria — "Checklist FG" — enquanto não for resolvido. Só os
+   status resolvidos (CLOSED_STATUSES: feito, nao_possivel, nao_se_aplica)
+   tiram o ponto de lá; "iniciado" e "aguardando_validacao" mudam apenas o
+   pill do card. Pontos criados à mão nunca entram nessa coluna. A coluna
+   "Não se aplica" é a última e fica recolhida por padrão (UI do board). */
 
 export const CHECKLIST_COLUMN = "checklist" as const;
 
@@ -54,8 +166,10 @@ export const BOARD_COLUMN_ORDER: readonly BoardColumn[] = [
   CHECKLIST_COLUMN,
   "pendente",
   "iniciado",
+  "aguardando_validacao",
   "feito",
   "nao_possivel",
+  "nao_se_aplica",
 ];
 
 export const CHECKLIST_COLUMN_META = {
@@ -71,15 +185,9 @@ export function boardColumnMeta(column: BoardColumn) {
     : POINT_STATUS_META[column];
 }
 
-/** Ponto na visão do board — o mínimo para decidir coluna e movimento. */
-export interface BoardPoint {
-  status: PointStatus;
-  isDefault: boolean;
-}
-
 /** Em que coluna este ponto aparece. */
 export function boardColumnOf(point: BoardPoint): BoardColumn {
-  return point.isDefault && !DONE_STATUSES.includes(point.status)
+  return point.isDefault && !CLOSED_STATUSES.includes(point.status)
     ? CHECKLIST_COLUMN
     : point.status;
 }
@@ -87,9 +195,12 @@ export function boardColumnOf(point: BoardPoint): BoardColumn {
 /**
  * Status resultante de soltar `point` na coluna `column` — ou `null` quando o
  * movimento é proibido (ou não muda nada). Regras:
- * - ponto do checklist só sai da coluna dele para "feito"/"nao_possivel";
- *   soltar de volta em "Checklist FG" reabre o ponto (volta a "pendente");
- * - ponto criado à mão nunca entra na coluna do checklist.
+ * - ponto do checklist só sai da coluna dele para um status resolvido
+ *   ("feito"/"nao_possivel"/"nao_se_aplica"); soltar de volta em
+ *   "Checklist FG" reabre o ponto (volta a "pendente");
+ * - ponto criado à mão nunca entra na coluna do checklist;
+ * - `canSetStatus`: ponto avulso só vai para "feito" a partir de
+ *   "aguardando_validacao"; item do checklist pode ir direto.
  */
 export function statusForDrop(
   point: BoardPoint,
@@ -100,7 +211,8 @@ export function statusForDrop(
   if (column === CHECKLIST_COLUMN) {
     return point.isDefault ? "pendente" : null;
   }
-  if (point.isDefault && !DONE_STATUSES.includes(column)) return null;
+  if (point.isDefault && !CLOSED_STATUSES.includes(column)) return null;
+  if (!canSetStatus(point, column)) return null;
 
   return column === point.status ? null : column;
 }
@@ -134,14 +246,28 @@ export const PROJECT_STATUS_META: Record<
 
 /* ── Lógica de progresso (compartilhada cliente/servidor) ──── */
 
-/** Percentual (0–100, arredondado) de pontos auditados. */
+/**
+ * Percentual (0–100, arredondado) de pontos auditados. Pontos que "não se
+ * aplicam" saem da conta (nem total nem feitos) e vêm em `excluded`. Sem
+ * nenhum ponto aplicável → 0% (como um projeto vazio). Espelhado no SQL de
+ * `listProjectsWithProgress`/`getProjectProgress`.
+ */
 export function calcProgress(
   points: { status: PointStatus }[]
-): { total: number; done: number; pct: number } {
-  const total = points.length;
-  if (total === 0) return { total: 0, done: 0, pct: 0 };
+): { total: number; done: number; pct: number; excluded: number } {
+  const excluded = points.filter((p) => EXCLUDED_STATUSES.includes(p.status)).length;
+  const total = points.length - excluded;
+  if (total === 0) return { total: 0, done: 0, pct: 0, excluded };
   const done = points.filter((p) => DONE_STATUSES.includes(p.status)).length;
-  return { total, done, pct: Math.round((done / total) * 100) };
+  return { total, done, pct: Math.round((done / total) * 100), excluded };
+}
+
+/**
+ * Texto da contagem de `excluded` (de `calcProgress`): "1 item não se aplica"
+ * / "2 itens não se aplicam". Fonte única — cabeçalho do projeto e relatório.
+ */
+export function excludedCountLabel(n: number): string {
+  return n === 1 ? "1 item não se aplica" : `${n} itens não se aplicam`;
 }
 
 /** Deriva o status do projeto a partir do percentual de conclusão. */

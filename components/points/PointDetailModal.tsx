@@ -2,39 +2,33 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui";
+import { LinkifiedText } from "@/components/ui/LinkifiedText";
 import { StatusDropdown } from "./StatusDropdown";
 import { FigmaCheckbox } from "./FigmaCheckbox";
-import { CATEGORIES, POINT_STATUS_META, type PointStatus } from "@/lib/constants";
+import {
+  CATEGORIES,
+  POINT_STATUS_META,
+  canReopen,
+  type PointStatus,
+} from "@/lib/constants";
+import { describeEvent, type PointEventView } from "@/lib/point-events";
 import { isVideoUrl } from "@/lib/media";
+import { ACCEPT_ATTR, firstClipboardImage } from "@/lib/image";
+import { DEVICES, PRIORITIES } from "@/lib/point-fields";
+import { TriageSelect } from "./TriageSelect";
+import { DeviceBadge, PriorityBadge } from "./TriageBadges";
+import { formatDateTime, formatRelativeTime } from "@/lib/format-date";
+import { pointAuditLine } from "@/lib/point-audit";
+import { useNow } from "@/lib/use-now";
 import { POINT_TITLE_MAX, type PointDetailsInput } from "@/lib/point-details";
 import type { ProjectPointWithActor, PointCommentView } from "@/lib/db/queries";
 import {
-  getPointCommentsAction,
+  getPointActivityAction,
   addCommentAction,
   deleteCommentAction,
   type PointDetailsState,
 } from "@/app/projetos/[id]/actions";
 import styles from "./PointDetailModal.module.css";
-
-const whenFmt = new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit",
-  month: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-const rtf = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
-/** Tempo relativo curto (ex.: "há 3 horas"); cai para data absoluta se antigo. */
-function relTime(d: Date | string): string {
-  const date = new Date(d);
-  const diffSec = Math.round((date.getTime() - Date.now()) / 1000);
-  const abs = Math.abs(diffSec);
-  if (abs < 60) return "agora";
-  if (abs < 3600) return rtf.format(Math.round(diffSec / 60), "minute");
-  if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), "hour");
-  if (abs < 604800) return rtf.format(Math.round(diffSec / 86400), "day");
-  return whenFmt.format(date);
-}
 
 /** Valores atuais do ponto como rascunho do formulário de edição. */
 function toDraft(p: ProjectPointWithActor): PointDetailsInput {
@@ -66,6 +60,18 @@ interface Props {
   onStatusChange: (status: PointStatus) => void;
   /** De/para com o Figma — só passado para FG (o externo não vê o checkbox). */
   onInFigmaChange?: (inFigma: boolean) => void;
+  /** Upload do print em andamento. */
+  imageBusy?: boolean;
+  /** Anexa/troca o print (arquivo ou Ctrl+V) — só se `editable`. */
+  onImageFile?: (file: File) => void;
+  /** Prioridade/dispositivo (salva na hora; só tem efeito se `editable`). */
+  onTriageChange?: (input: { priority?: string | null; device?: string | null }) => void;
+  /** Pessoas FG para o responsável pela correção. */
+  users?: { email: string; name: string }[];
+  /** Responsável pela correção — só passado para FG. */
+  onAssigneeChange?: (email: string | null) => void;
+  /** Reabre o ponto entregue (volta para Iniciado) com motivo opcional. */
+  onReopen?: (reason: string) => void;
   onClose: () => void;
 }
 
@@ -80,9 +86,21 @@ export function PointDetailModal({
   onSaveDetails,
   onStatusChange,
   onInFigmaChange,
+  imageBusy = false,
+  onImageFile,
+  onTriageChange,
+  users = [],
+  onAssigneeChange,
+  onReopen,
   onClose,
 }: Props) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [comments, setComments] = useState<PointCommentView[] | null>(null);
+  const [events, setEvents] = useState<PointEventView[]>([]);
+  // Linha do tempo: comentários + histórico; o filtro esconde os eventos.
+  const [onlyComments, setOnlyComments] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const [reopenReason, setReopenReason] = useState("");
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -92,6 +110,9 @@ export function PointDetailModal({
   const [editError, setEditError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   const titleRef = useRef<HTMLInputElement>(null);
+  // "Agora" para o tempo relativo dos comentários: null no SSR/hidratação
+  // (o modal pode vir aberto do servidor via ?ponto=) → data absoluta.
+  const now = useNow();
 
   // Esc: no formulário, descarta a edição; fora dele, fecha o modal.
   useEffect(() => {
@@ -112,18 +133,37 @@ export function PointDetailModal({
     if (editing) titleRef.current?.focus();
   }, [editing]);
 
-  // Carrega os comentários ao abrir.
+  // Ctrl+V com imagem na área de transferência anexa/troca o print (mesmo
+  // fluxo do card: lib/image.ts + /api/upload). Colar texto segue normal.
+  useEffect(() => {
+    if (!onImageFile) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const file = firstClipboardImage(e.clipboardData);
+      if (!file) return;
+      e.preventDefault();
+      onImageFile(file);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [onImageFile]);
+
+  // Carrega comentários + histórico ao abrir e de novo sempre que o ponto
+  // muda no servidor (updatedAt novo após uma action) — o evento recém-
+  // gravado aparece na linha do tempo.
+  const updatedKey = String(point.updatedAt);
   useEffect(() => {
     let alive = true;
-    getPointCommentsAction(point.projectId, point.id).then((res) => {
+    getPointActivityAction(point.projectId, point.id).then((res) => {
       if (!alive) return;
-      if ("ok" in res) setComments(res.comments);
-      else setError(res.error);
+      if ("ok" in res) {
+        setComments(res.comments);
+        setEvents(res.events);
+      } else setError(res.error);
     });
     return () => {
       alive = false;
     };
-  }, [point.projectId, point.id]);
+  }, [point.projectId, point.id, updatedKey]);
 
   function submit() {
     const text = body.trim();
@@ -219,9 +259,75 @@ export function PointDetailModal({
   }
 
   const meta = POINT_STATUS_META[point.status];
+
+  // Linha do tempo única, em ordem cronológica: comentários e eventos do
+  // histórico (estes somem com "Só comentários").
+  type FeedItem =
+    | { kind: "comment"; at: number; c: PointCommentView }
+    | { kind: "event"; at: number; e: PointEventView };
+  const feed: FeedItem[] = [
+    ...(comments ?? []).map((c) => ({
+      kind: "comment" as const,
+      at: new Date(c.createdAt).getTime(),
+      c,
+    })),
+    ...(onlyComments ? [] : events).map((e) => ({
+      kind: "event" as const,
+      at: new Date(e.createdAt).getTime(),
+      e,
+    })),
+  ].sort((a, b) => a.at - b.at);
+
+  const renderComment = (c: PointCommentView) => (
+    <li key={c.id} className={styles.comment}>
+      <span className={styles.avatar} aria-hidden>
+        {c.authorAvatar ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={c.authorAvatar} alt="" className={styles.avatarImg} />
+        ) : (
+          c.authorName.charAt(0).toUpperCase()
+        )}
+      </span>
+      <div className={styles.commentBody}>
+        <div className={styles.commentHead}>
+          <span className={styles.commentAuthor}>{c.authorName}</span>
+          <time
+            className={styles.commentWhen}
+            dateTime={new Date(c.createdAt).toISOString()}
+            title={formatDateTime(c.createdAt)}
+          >
+            {now === null
+              ? formatDateTime(c.createdAt)
+              : formatRelativeTime(c.createdAt, now)}
+          </time>
+          {canDelete(c) && (
+            <button
+              type="button"
+              className={styles.commentDel}
+              onClick={() => remove(c.id)}
+              disabled={isPending}
+              aria-label="Excluir comentário"
+              title="Excluir comentário"
+            >
+              ×
+            </button>
+          )}
+        </div>
+        <p className={styles.commentText}>
+          <LinkifiedText text={c.body} />
+        </p>
+      </div>
+    </li>
+  );
+
+  const showReopen = editable && !!onReopen && canReopen(point.status);
+  function confirmReopen() {
+    onReopen?.(reopenReason);
+    setReopening(false);
+    setReopenReason("");
+  }
   const showQaCliente = viewerType === "fg" && point.createdByIsExternal;
-  const updatedBy =
-    point.updatedByDisplayName ?? point.updatedBy?.split("@")[0];
+  const audit = pointAuditLine(point);
   // Ponto legado com página fora da lista atual: mantém a opção dele no select.
   const categoryOptions: readonly string[] = (
     CATEGORIES as readonly string[]
@@ -282,6 +388,47 @@ export function PointDetailModal({
               className={styles.img}
             />
           </a>
+        )}
+
+        {onImageFile && (
+          <div className={styles.mediaBar}>
+            {imageBusy ? (
+              <span className={styles.mediaBusy}>Enviando print…</span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={styles.mediaBtn}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <path
+                      d="M21 11.5l-8.6 8.6a5 5 0 01-7.1-7.1l8.6-8.6a3.3 3.3 0 014.7 4.7l-8.6 8.6a1.7 1.7 0 01-2.4-2.4l7.9-7.9"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  {point.errorImageUrl ? "Trocar print" : "Anexar print"}
+                </button>
+                <span className={styles.mediaHint}>
+                  ou cole com <kbd>Ctrl</kbd>+<kbd>V</kbd>
+                </span>
+              </>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={ACCEPT_ATTR}
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onImageFile(file);
+                e.target.value = "";
+              }}
+            />
+          </div>
         )}
 
         <div className={styles.metaRow}>
@@ -404,16 +551,60 @@ export function PointDetailModal({
           <>
             <h2 className={styles.title}>{point.title}</h2>
             <p className={styles.desc}>
-              {point.subtitle?.trim() ? point.subtitle : "Sem descrição."}
+              {point.subtitle?.trim() ? (
+                <LinkifiedText text={point.subtitle} />
+              ) : (
+                "Sem descrição."
+              )}
             </p>
           </>
         )}
 
-        {updatedBy && (
+        {audit && (
           <p className={styles.audit}>
-            Atualizado por <strong>{updatedBy}</strong> ·{" "}
-            {whenFmt.format(new Date(point.updatedAt))}
+            {audit.verb} <strong>{audit.name}</strong> ·{" "}
+            {formatDateTime(audit.at)}
           </p>
+        )}
+
+        {/* Triagem: prioridade e dispositivo (quem edita o ponto, inclusive
+            o externo nos próprios) e responsável pela correção (só FG). */}
+        {editable && onTriageChange ? (
+          <div className={styles.triage}>
+            <TriageSelect
+              id="detail-priority"
+              label="Prioridade"
+              emptyLabel="Sem prioridade"
+              options={PRIORITIES}
+              value={point.priority}
+              onChange={(v) => onTriageChange({ priority: v })}
+            />
+            <TriageSelect
+              id="detail-device"
+              label="Dispositivo"
+              emptyLabel="Não informado"
+              options={DEVICES}
+              value={point.device}
+              onChange={(v) => onTriageChange({ device: v })}
+            />
+            {onAssigneeChange && (
+              <TriageSelect
+                id="detail-assignee"
+                label="Responsável"
+                emptyLabel="Ninguém"
+                options={users.map((u) => ({ value: u.email, label: u.name }))}
+                value={point.assigneeEmail}
+                onChange={onAssigneeChange}
+              />
+            )}
+          </div>
+        ) : (
+          (point.priority || point.device) && (
+            <div className={styles.triageStatic}>
+              <PriorityBadge value={point.priority} />
+              <DeviceBadge value={point.device} />
+            </div>
+          )
         )}
 
         {onInFigmaChange && (
@@ -429,60 +620,66 @@ export function PointDetailModal({
           </div>
         )}
 
-        {/* ── Comentários ─────────────────────────────────────── */}
+        {/* ── Atividade: comentários + histórico ─────────────── */}
         <section className={styles.comments}>
-          <h3 className={styles.commentsTitle}>
-            Comentários
-            {comments && comments.length > 0 && (
-              <span className={styles.commentsCount}>{comments.length}</span>
+          <div className={styles.activityHead}>
+            <h3 className={styles.commentsTitle}>
+              Atividade
+              {comments && comments.length > 0 && (
+                <span className={styles.commentsCount} title="Comentários">
+                  {comments.length}
+                </span>
+              )}
+            </h3>
+            {events.length > 0 && (
+              <label className={styles.onlyComments}>
+                <input
+                  type="checkbox"
+                  checked={onlyComments}
+                  onChange={(e) => setOnlyComments(e.target.checked)}
+                />
+                Só comentários
+              </label>
             )}
-          </h3>
+          </div>
 
           {comments === null ? (
             <p className={styles.commentsEmpty}>Carregando…</p>
-          ) : comments.length === 0 ? (
+          ) : feed.length === 0 ? (
             <p className={styles.commentsEmpty}>
               Nenhum comentário ainda. Use para informar ou justificar (ex.: por
               que ficou “Não possível”).
             </p>
           ) : (
             <ul className={styles.commentList}>
-              {comments.map((c) => (
-                <li key={c.id} className={styles.comment}>
-                  <span className={styles.avatar} aria-hidden>
-                    {c.authorAvatar ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={c.authorAvatar} alt="" className={styles.avatarImg} />
-                    ) : (
-                      c.authorName.charAt(0).toUpperCase()
-                    )}
-                  </span>
-                  <div className={styles.commentBody}>
-                    <div className={styles.commentHead}>
-                      <span className={styles.commentAuthor}>{c.authorName}</span>
-                      <span className={styles.commentWhen}>
-                        {relTime(c.createdAt)}
-                      </span>
-                      {canDelete(c) && (
-                        <button
-                          type="button"
-                          className={styles.commentDel}
-                          onClick={() => remove(c.id)}
-                          disabled={isPending}
-                          aria-label="Excluir comentário"
-                          title="Excluir comentário"
-                        >
-                          ×
-                        </button>
+              {feed.map((item) =>
+                item.kind === "event" ? (
+                  <li key={`e-${item.e.id}`} className={styles.event}>
+                    <span className={styles.eventDot} aria-hidden />
+                    <span className={styles.eventText}>
+                      <strong>{item.e.actorName}</strong> {describeEvent(item.e)}
+                      {typeof item.e.data.reason === "string" && (
+                        <span className={styles.eventReason}>
+                          “{item.e.data.reason}”
+                        </span>
                       )}
-                    </div>
-                    <p className={styles.commentText}>{c.body}</p>
-                  </div>
-                </li>
-              ))}
+                    </span>
+                    <time
+                      className={styles.commentWhen}
+                      dateTime={new Date(item.e.createdAt).toISOString()}
+                      title={formatDateTime(item.e.createdAt)}
+                    >
+                      {now === null
+                        ? formatDateTime(item.e.createdAt)
+                        : formatRelativeTime(item.e.createdAt, now)}
+                    </time>
+                  </li>
+                ) : (
+                  renderComment(item.c)
+                )
+              )}
             </ul>
           )}
-
           <div className={styles.commentForm}>
             <textarea
               className={styles.commentInput}
@@ -505,11 +702,49 @@ export function PointDetailModal({
           {error && <p className={styles.commentErr}>{error}</p>}
         </section>
 
+        {reopening && (
+          // Reabrir: motivo opcional (vira comentário e vai no aviso).
+          <div className={styles.reopenBox}>
+            <label className={styles.reopenLabel} htmlFor="reopen-reason">
+              Por que a validação reprovou? <span>(opcional)</span>
+            </label>
+            <textarea
+              id="reopen-reason"
+              className={styles.commentInput}
+              value={reopenReason}
+              onChange={(e) => setReopenReason(e.target.value)}
+              rows={2}
+              maxLength={2000}
+              autoFocus
+              placeholder="Ex.: o banner ainda corta no mobile"
+            />
+            <div className={styles.reopenActions}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setReopening(false)}>
+                Cancelar
+              </Button>
+              <Button type="button" variant="danger" size="sm" onClick={confirmReopen}>
+                Reabrir ponto
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className={styles.footer}>
           <span className={styles.footerLabel}>Status</span>
+          {showReopen && !reopening && (
+            <button
+              type="button"
+              className={styles.reopenBtn}
+              onClick={() => setReopening(true)}
+              title="Validação reprovou: volta para Iniciado e avisa quem corrige"
+            >
+              ↺ Reabrir
+            </button>
+          )}
           {editable ? (
             <StatusDropdown
               value={point.status}
+              isDefault={point.isDefault}
               pending={pending}
               onChange={onStatusChange}
             />

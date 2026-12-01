@@ -1,0 +1,75 @@
+.priority {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Reaberto (validação reprovou) — destaque enquanto o ponto está aberto. */
+.reopened {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--fg-vermelho);
+  color: var(--fg-vermelho);
+  background: var(--surface-card);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* Depois de resolvido: só o contador discreto. */
+.reopenCount {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--fg-placeholder);
+  font-variant-numeric: tabular-nums;
+}
+
+.device {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  color: var(--fg-cinza);
+}
+
+.assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--fg-bordo-ink);
+}
+.assigneeAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 1.375rem;
+  width: 1.375rem;
+  height: 1.375rem;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--fg-vermelho);
+  color: var(--fg-white);
+  font-size: 0.625rem;
+  font-weight: 700;
+}
+.assigneeAvatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.assigneeName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

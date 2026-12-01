@@ -69,6 +69,14 @@
   color: var(--fg-placeholder);
 }
 
+/* Prioridade · Dispositivo · Responsável (FG) lado a lado. */
+.triage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.875rem;
+}
+
 /* Checkbox "Previsto no Figma inicial" (FG-only). */
 .check {
   display: inline-flex;
@@ -112,7 +120,7 @@ textarea.input {
   padding: 0.75rem 0.9375rem;
 }
 select.input {
-  appearance: none;
+  appearance: var(--select-appearance);
   cursor: pointer;
   /* seta rosa (chevron) do FG */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M3 5.5 L8 10.5 L13 5.5' fill='none' stroke='%23F91669' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");

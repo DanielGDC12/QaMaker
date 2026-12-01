@@ -133,7 +133,9 @@
   /* Status dos pontos */
   --status-feito: #16be78;
   --status-iniciado: #f91669;
+  --status-aguardando: #b86e00; /* âmbar escuro: contraste AA como texto */
   --status-nao-possivel: #6d6a6b;
+  --status-nao-se-aplica: #9a9494; /* cinza claro: item fora do escopo da loja */
 
   /* Neutros — leve viés quente (vinho) em vez de cinza puro */
   --bg: #f7f4f4;
@@ -148,6 +150,7 @@
   --pink-weak: rgba(249, 22, 105, 0.09);
   --pink-weak-2: rgba(249, 22, 105, 0.14);
   --green-weak: rgba(22, 190, 120, 0.12);
+  --amber-weak: rgba(224, 138, 0, 0.13);
   --grey-weak: rgba(109, 106, 107, 0.12);
   --bordo-weak: rgba(52, 2, 4, 0.06);
 
@@ -246,11 +249,124 @@ ol {
   color: var(--color-bordo);
 }
 
+/* ============================================================
+   Selects — lista de opções no padrão FG
+   Cada <select> estiliza a própria caixa (CSS Module) e usa
+   `appearance: var(--select-appearance)`. Onde o navegador suporta o
+   select customizável (Chrome/Edge 135+), a lista aberta vira um painel
+   no visual do site (borda, raio, sombra, IBM Plex, destaque do item);
+   nos demais, segue a lista nativa — mas nunca herdando a cor/peso da
+   caixa (o select de status é colorido; as opções não devem ser).
+   ============================================================ */
+:root {
+  --select-appearance: none;
+}
+
+select option {
+  color: var(--fg-bordo-ink);
+  font-weight: var(--fw-regular);
+  background: var(--surface-card);
+}
+select option:disabled {
+  color: var(--fg-gray-400);
+}
+
+@supports (appearance: base-select) {
+  :root {
+    --select-appearance: base-select;
+  }
+
+  ::picker(select) {
+    appearance: base-select;
+    margin-block: 0.25rem;
+    padding: 0.3125rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface-card);
+    box-shadow: var(--shadow-lg);
+  }
+
+  /* No modo base-select o texto da caixa fechada nasce alinhado ao topo:
+     centraliza na vertical (vale para todos os selects do site). */
+  select {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  /* Cada select já desenha o próprio chevron. */
+  select::picker-icon {
+    display: none;
+  }
+
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.125rem;
+    padding: 0.4375rem 0.75rem;
+    border-radius: var(--radius-sm);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.3;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  select option:not(:disabled):hover,
+  select option:focus-visible {
+    background: var(--surface-muted);
+    outline: none;
+  }
+  select option:checked {
+    color: var(--fg-vermelho);
+    font-weight: var(--fw-semibold);
+  }
+  select option:disabled {
+    cursor: not-allowed;
+  }
+  /* Placeholder ("Definir status…"): é o valor atual, mas não uma escolha —
+     sem destaque nem ✓. */
+  select option:disabled:checked {
+    color: var(--fg-gray-400);
+    font-weight: var(--fw-regular);
+  }
+  select option:disabled:checked::checkmark {
+    display: none;
+  }
+  select option::checkmark {
+    order: 1; /* marca à direita, como nos menus do site */
+    margin-left: auto;
+    color: var(--fg-rosa);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ============================================================
+   Impressão ("Salvar como PDF" do relatório)
+   Elementos de navegação/ferramentas marcados com data-print-hide somem;
+   fundo branco e cores preservadas (selos de status).
+   ============================================================ */
+@media print {
+  [data-print-hide] {
+    display: none !important;
+  }
+  html,
+  body {
+    background: #fff;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
   }
 }

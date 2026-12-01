@@ -11,7 +11,7 @@ interface HeaderProps {
 
 export function Header({ nav, right }: HeaderProps) {
   return (
-    <header className={styles.header}>
+    <header className={styles.header} data-print-hide>
       <div className={styles.inner}>
         <div className={styles.start}>
           <Link href="/" className={styles.brand} aria-label="QA Maker — início">

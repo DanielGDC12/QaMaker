@@ -37,6 +37,36 @@
   color: var(--fg-placeholder);
 }
 
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+/* Plataforma da loja (VTEX IO, Nuvemshop…). */
+.platform {
+  flex-shrink: 0;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--bordo-weak);
+  color: var(--fg-vermelho);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+/* Projeto sem Dev/Atendimento: ninguém recebe os avisos — destaque âmbar. */
+.missing {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: var(--radius-pill);
+  background: var(--amber-weak);
+  color: var(--status-aguardando);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
 .progress {
   display: flex;
   align-items: center;

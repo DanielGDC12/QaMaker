@@ -1,20 +1,26 @@
 .card {
+  position: relative; /* overlay de "soltar arquivo" */
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.875rem;
+  gap: 0.625rem;
+  padding: 0.75rem 0.875rem;
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius);
   box-shadow: var(--shadow-sm);
-  cursor: pointer;
   transition: box-shadow 0.15s ease, transform 0.15s ease,
     border-color 0.15s ease, opacity 0.15s ease;
 }
 .card:hover {
   box-shadow: var(--shadow-md);
 }
-.card:focus-visible {
+/* Clique no corpo abre o detalhe (atalho de mouse; o controle é o título). */
+.clickable {
+  cursor: pointer;
+}
+/* Navegação por teclado: o anel de foco do título contorna o card todo. */
+.card:has(.titleBtn:focus-visible) {
   outline: 2px solid var(--fg-rosa);
   outline-offset: 2px;
 }
@@ -38,7 +44,28 @@
   box-shadow: var(--shadow-md);
 }
 
-/* Thumbnail (print do erro) ocupa a largura do card */
+/* Arquivo sendo arrastado sobre o card: destaca e mostra a dica. */
+.fileOver {
+  border-color: var(--fg-rosa);
+  box-shadow: 0 0 0 2px var(--fg-rosa);
+}
+.fileDrop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--fg-rosa);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none; /* o drop continua caindo no card */
+}
+
+/* Miniatura da mídia (só quando há print/gravação). */
 .thumb {
   width: 100%;
 }
@@ -50,10 +77,13 @@
   gap: 0.3rem;
 }
 
+/* Selos + ações: quebram linha em vez de estourar a largura da coluna. */
 .meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.3rem 0.5rem;
+  min-width: 0;
   margin-bottom: 0.125rem;
 }
 
@@ -125,6 +155,11 @@
   letter-spacing: 0.02em;
 }
 .tag {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.625rem;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -181,11 +216,58 @@
   color: var(--fg-bordo-ink);
   line-height: var(--lh-snug);
 }
+/* Título = botão que abre o detalhe (visual de texto). */
+.titleBtn {
+  display: inline;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.titleBtn:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.titleBtn:focus-visible {
+  outline: none; /* o anel aparece no card (ver .card:has) */
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .subtitle {
   font-size: 0.8125rem;
   color: var(--fg-cinza);
   line-height: var(--lh-body);
   text-wrap: pretty;
+  /* mantém as quebras de linha digitadas; URLs longas quebram */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  /* card compacto: até 3 linhas — o texto completo fica no detalhe */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+/* Responsável pela correção (FG — o externo recebe null e não vê). */
+.assigneeRow {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  margin-top: 0.25rem;
+}
+.assigneeLabel {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--fg-placeholder);
 }
 
 .footRow {
@@ -244,22 +326,14 @@
   color: var(--fg-placeholder);
 }
 
-.commentBadge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  flex-shrink: 0;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  color: var(--fg-cinza, #8a7176);
-}
-
 /* Controles do card: status à esquerda, checkbox do Figma (FG) à direita. */
 .status {
   display: flex;
+  flex-wrap: wrap; /* coluna estreita: Figma desce para a linha de baixo */
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.375rem 0.5rem;
+  min-width: 0;
   padding-top: 0.125rem;
 }
 

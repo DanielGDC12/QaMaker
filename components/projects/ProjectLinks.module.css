@@ -38,6 +38,21 @@
   border-color: var(--fg-cinza);
 }
 
+/* Selo da plataforma (VTEX IO, Nuvemshop…) — informativo, não é link. */
+.platform {
+  display: inline-flex;
+  align-items: center;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border-radius: var(--radius-pill);
+  background: var(--bordo-weak);
+  color: var(--fg-vermelho);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .edit {
   font-size: 0.75rem;
   font-weight: var(--fw-semibold);
@@ -56,7 +71,7 @@
   border: none;
   border-radius: var(--radius-xl);
   padding: 0;
-  width: min(480px, calc(100vw - 2rem));
+  width: min(640px, calc(100vw - 2rem)); /* 2 colunas de campos */
   box-shadow: var(--shadow-lg);
   color: var(--text-body);
 }
