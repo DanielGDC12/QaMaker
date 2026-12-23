@@ -8,6 +8,7 @@ import {
   latestDate,
   parseStaleDays,
   STALE_DAY_OPTIONS,
+  viaDevLabel,
 } from "@/lib/dashboard";
 import { formatDateLong } from "@/lib/format-date";
 import styles from "./painel.module.css";
@@ -97,7 +98,7 @@ export default async function PainelPage({
       <div className={styles.grid}>
         {/* ── Abertos por responsável ───────────────────────── */}
         <section className={styles.card}>
-          <h2 className={styles.cardTitle}>Pontos abertos por responsável pela correção</h2>
+          <h2 className={styles.cardTitle}>Pontos abertos por responsável</h2>
           {openByAssignee.length === 0 ? (
             <p className={styles.empty}>Nenhum ponto aberto.</p>
           ) : (
@@ -107,6 +108,14 @@ export default async function PainelPage({
                   <tr key={r.email ?? "nenhum"}>
                     <th scope="row" className={r.email ? "" : styles.muted}>
                       {r.name ?? (r.email ? r.email.split("@")[0] : "Sem responsável")}
+                      {viaDevLabel(r) && (
+                        <span
+                          className={styles.sub}
+                          title="Pontos sem responsável pela correção contam para o Dev do projeto"
+                        >
+                          {viaDevLabel(r)}
+                        </span>
+                      )}
                     </th>
                     <td className={styles.barCell}>
                       <Bar value={r.open} max={maxAssignee} />

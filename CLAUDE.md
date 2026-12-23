@@ -79,6 +79,12 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   triage, assignee) e pula no-ops. `getPointActivityAction` devolve
   comentários + eventos; para o externo, `visibleEvents` remove os tipos
   FG-only (figma, assignee) — nunca exponha esses eventos por outro caminho.
+- **"Como verificar"** (`criterio`, migração 0014): em
+  `checklist_template_items` (editável em /checklist) e, copiado pelo
+  `createProject`, em `project_points`; aparece no detalhe do ponto abaixo da
+  descrição, para qualquer ator que veja o ponto. O template tem também
+  `check_key` (única, para a automação): semeada pela migração, **não** editável
+  na tela e independente do título — item criado na aba nasce sem chave.
 - **Checklist por plataforma/tipo**: `checklist_template_items.platforms` e
   `project_types` (listas; vazia = vale para todos) e `projects.project_type`
   (`PROJECT_TYPES`). `createProject` copia só `templateItemApplies` —
@@ -109,7 +115,9 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   plataforma (texto validado em `PLATFORMS`, não enum — incluir nova não
   precisa de migração), `store_url` e "Link da tarefa" (`taskUrl` no código,
   coluna legada `runrun_url` — renomeado só no código, sem migração), além
-  de Figma/Admin.
+  de Figma/Admin. Sem plataforma ou URL da loja (`missingProjectInfo`), o topo
+  do projeto mostra a faixa `IncompleteInfoBanner`; ela e o cabeçalho abrem o
+  mesmo `ProjectInfoDialog`.
   Todas as URLs passam por `normalizeProjectUrl`. Criação (`createProject`,
   com Dev/Atendimento) e edição (`setProjectInfoAction`) usam
   `parseProjectInfo`; o formulário é `ProjectInfoFields`.
@@ -238,14 +246,16 @@ Next.js 16 (App Router) · React 19 · Drizzle ORM + Neon (driver HTTP serverles
   `lib/db/queries.ts` (poucas consultas agregadas) + regras puras em
   `lib/dashboard.ts` — "aberto" = fora de `CLOSED_STATUSES`; "parado" = não
   concluído e sem atividade (ponto, comentário ou histórico) há 7/14/30 dias
-  (`?dias=`); tempo médio até 100% via `averageCompletion`.
+  (`?dias=`); tempo médio até 100% via `averageCompletion`; "por responsável"
+  usa o responsável efetivo (`effectiveAssignee` em `lib/project-roles.ts`, a
+  mesma regra do aviso de reabertura): responsável pela correção, senão o Dev.
 
 ## Comandos
 - `npm run dev` · `npm run build` · `npm test` (vitest)
 - `npm run db:generate` (migração a partir do schema) · `db:migrate` · `db:studio`
 
 ## Env (.env.local — ver .env.example)
-`DATABASE_URL` (Neon, pooled) · `AUTH_SECRET` · `AUTH_GOOGLE_ID` ·
+`DATABASE_URL` (Neon, pooled; local = branch de dev, ver README) · `AUTH_SECRET` · `AUTH_GOOGLE_ID` ·
 `AUTH_GOOGLE_SECRET` · `BLOB_READ_WRITE_TOKEN`. No Google OAuth, redirect URI =
 `<origin>/api/auth/callback/google`.
 

@@ -557,6 +557,14 @@ export function PointDetailModal({
                 "Sem descrição."
               )}
             </p>
+            {point.criterio && (
+              <div className={styles.criterio}>
+                <h3 className={styles.criterioTitle}>Como verificar</h3>
+                <p>
+                  <LinkifiedText text={point.criterio} />
+                </p>
+              </div>
+            )}
           </>
         )}
 

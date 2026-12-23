@@ -27,6 +27,7 @@ import type { Actor } from "@/lib/auth-guard";
 import { actorDisplayName } from "@/lib/point-audit";
 import { HIDDEN_USER_EMAILS } from "@/lib/hidden-users";
 import type { ProjectRole } from "@/lib/project-roles";
+import { groupOpenByAssignee } from "@/lib/dashboard";
 import type { ProjectInfo } from "@/lib/project-fields";
 import type { Device, Priority } from "@/lib/point-fields";
 import type { PointEventInput, PointEventView } from "@/lib/point-events";
@@ -244,6 +245,7 @@ export async function getProjectPoints(
       category: projectPoints.category,
       title: projectPoints.title,
       subtitle: projectPoints.subtitle,
+      criterio: projectPoints.criterio,
       displayOrder: projectPoints.displayOrder,
       status: projectPoints.status,
       errorImageUrl: projectPoints.errorImageUrl,
@@ -366,6 +368,7 @@ export async function createProject(
         category: p.category,
         title: p.title,
         subtitle: p.subtitle,
+        criterio: p.criterio,
         displayOrder: i + 1,
         createdBy,
         createdByIsExternal: false,
@@ -1004,8 +1007,8 @@ export interface DashboardProject {
 
 /**
  * Dados do painel em poucas consultas agregadas (sem N+1): projetos com
- * progresso, abertos e últimas atividades; abertos por responsável pela
- * correção; pontos por página. "Aberto" = não resolvido (fora de
+ * progresso, abertos e últimas atividades; abertos por responsável
+ * efetivo (`groupOpenByAssignee`); pontos por página. "Aberto" = não resolvido (fora de
  * CLOSED_STATUSES).
  */
 export async function getDashboardData() {
@@ -1049,15 +1052,23 @@ export async function getDashboardData() {
       .groupBy(projectPoints.projectId),
     db
       .select({
-        email: projectPoints.assigneeEmail,
-        name: assignee.name,
+        assigneeEmail: projectPoints.assigneeEmail,
+        assigneeName: assignee.name,
+        devEmail: projects.devEmail,
+        devName: devUser.name,
         open: sql<number>`count(*)`,
       })
       .from(projectPoints)
+      .innerJoin(projects, eq(projects.id, projectPoints.projectId))
+      .leftJoin(devUser, eq(projects.devEmail, devUser.email))
       .leftJoin(assignee, eq(projectPoints.assigneeEmail, assignee.email))
       .where(notInArray(projectPoints.status, closed))
-      .groupBy(projectPoints.assigneeEmail, assignee.name)
-      .orderBy(desc(sql`count(*)`)),
+      .groupBy(
+        projectPoints.assigneeEmail,
+        assignee.name,
+        projects.devEmail,
+        devUser.name
+      ),
     db
       .select({
         category: projectPoints.category,
@@ -1095,11 +1106,9 @@ export async function getDashboardData() {
 
   return {
     projects: projectsData,
-    openByAssignee: byAssignee.map((r) => ({
-      email: r.email,
-      name: r.name,
-      open: Number(r.open),
-    })),
+    openByAssignee: groupOpenByAssignee(
+      byAssignee.map((r) => ({ ...r, open: Number(r.open) }))
+    ),
     byCategory: byCategory.map((r) => ({
       category: r.category,
       total: Number(r.total),

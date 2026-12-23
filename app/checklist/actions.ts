@@ -31,6 +31,7 @@ function readItem(formData: FormData) {
     category: String(formData.get("category") ?? ""),
     title: String(formData.get("title") ?? ""),
     subtitle: String(formData.get("subtitle") ?? ""),
+    criterio: String(formData.get("criterio") ?? ""),
     // Checkboxes múltiplos (nada marcado = vale para todos).
     platforms: formData.getAll("platforms").map(String),
     projectTypes: formData.getAll("projectTypes").map(String),

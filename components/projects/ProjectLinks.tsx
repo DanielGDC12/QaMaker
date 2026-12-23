@@ -1,26 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui";
-import { setProjectInfoAction } from "@/app/projetos/[id]/actions";
 import {
   platformLabel,
   projectTypeLabel,
   type ProjectLinkKey,
 } from "@/lib/project-fields";
-import { ProjectInfoFields } from "./ProjectInfoFields";
+import { ProjectInfoDialog, type ProjectInfoValues } from "./ProjectInfoDialog";
 import styles from "./ProjectLinks.module.css";
 
 interface Props {
   projectId: string;
-  info: {
-    platform: string | null;
-    projectType: string | null;
-    storeUrl: string | null;
-    taskUrl: string | null;
-    figmaUrl: string | null;
-    adminUrl: string | null;
-  };
+  info: ProjectInfoValues;
 }
 
 const icon = (d: string) => (
@@ -50,112 +40,42 @@ const ExternalIcon = (
 
 /**
  * Plataforma e links do projeto (loja, tarefa, Figma, Admin). FG-only — a
- * página só renderiza este componente para FG. Edição num único diálogo
- * ("Editar dados do projeto"), validada por `parseProjectInfo`.
+ * página só renderiza este componente para FG. Edição no
+ * `ProjectInfoDialog` ("Editar dados do projeto").
  */
 export function ProjectLinks({ projectId, info }: Props) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  function open() {
-    formRef.current?.reset(); // volta aos valores salvos
-    setError(null);
-    dialogRef.current?.showModal();
-  }
-  function close() {
-    dialogRef.current?.close();
-  }
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (pending) return;
-    setPending(true);
-    setError(null);
-    try {
-      const fd = new FormData(e.currentTarget);
-      const field = (k: string) => String(fd.get(k) ?? "");
-      const res = await setProjectInfoAction(projectId, {
-        platform: field("platform"),
-        projectType: field("projectType"),
-        storeUrl: field("storeUrl"),
-        taskUrl: field("taskUrl"),
-        figmaUrl: field("figmaUrl"),
-        adminUrl: field("adminUrl"),
-      });
-      if (res.error) {
-        setError(res.error);
-        return;
-      }
-      close();
-    } catch {
-      setError("Não foi possível salvar os dados do projeto.");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  // Fecha ao clicar no backdrop.
-  useEffect(() => {
-    const dlg = dialogRef.current;
-    if (!dlg) return;
-    const onClick = (ev: MouseEvent) => {
-      if (ev.target === dlg && !pending) dlg.close();
-    };
-    dlg.addEventListener("click", onClick);
-    return () => dlg.removeEventListener("click", onClick);
-  }, [pending]);
-
   const platform = platformLabel(info.platform);
   const projectType = projectTypeLabel(info.projectType);
   const filled = LINKS.filter((l) => info[l.key]);
 
   return (
-    <>
-      <div className={styles.row}>
-        {platform && <span className={styles.platform}>{platform}</span>}
-        {projectType && <span className={styles.platform}>{projectType}</span>}
-        {filled.map((l) => (
-          <a
-            key={l.key}
-            href={info[l.key]!}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.link}
-            title={info[l.key]!}
-          >
-            {l.icon}
-            {l.label}
-            {ExternalIcon}
-          </a>
-        ))}
-        <button type="button" className={styles.edit} onClick={open}>
-          {platform || projectType || filled.length > 0
-            ? "Editar dados do projeto"
-            : "Adicionar plataforma e links"}
-        </button>
-      </div>
-
-      <dialog ref={dialogRef} className={styles.dialog}>
-        <form ref={formRef} onSubmit={handleSubmit} className={styles.form}>
-          <h2 className={styles.title}>Dados do projeto</h2>
-          <p className={styles.sub}>Deixe um link em branco para removê-lo.</p>
-
-          <ProjectInfoFields idPrefix="edit-project" defaults={info} />
-
-          {error && <p className={styles.err}>{error}</p>}
-
-          <div className={styles.actions}>
-            <Button type="button" variant="ghost" onClick={close} disabled={pending}>
-              Cancelar
-            </Button>
-            <Button type="submit" variant="primary" disabled={pending}>
-              {pending ? "Salvando…" : "Salvar"}
-            </Button>
-          </div>
-        </form>
-      </dialog>
-    </>
+    <div className={styles.row}>
+      {platform && <span className={styles.platform}>{platform}</span>}
+      {projectType && <span className={styles.platform}>{projectType}</span>}
+      {filled.map((l) => (
+        <a
+          key={l.key}
+          href={info[l.key]!}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={styles.link}
+          title={info[l.key]!}
+        >
+          {l.icon}
+          {l.label}
+          {ExternalIcon}
+        </a>
+      ))}
+      <ProjectInfoDialog
+        projectId={projectId}
+        info={info}
+        idPrefix="edit-project"
+        triggerClassName={styles.edit}
+      >
+        {platform || projectType || filled.length > 0
+          ? "Editar dados do projeto"
+          : "Adicionar plataforma e links"}
+      </ProjectInfoDialog>
+    </div>
   );
 }

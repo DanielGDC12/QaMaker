@@ -15,11 +15,14 @@ import {
 /** Mesmo limite do `addPoint`: o item vira um ponto de projeto. */
 export const CHECKLIST_TITLE_MAX = 200;
 export const CHECKLIST_SUBTITLE_MAX = 1000;
+export const CHECKLIST_CRITERIO_MAX = 1000;
 
 export interface ChecklistItemInput {
   category: Category;
   title: string;
   subtitle: string | null;
+  /** "Como verificar" (vazio → null). */
+  criterio: string | null;
   /** Plataformas em que o item vale (vazio = todas). */
   platforms: Platform[];
   /** Tipos de projeto em que o item vale (vazio = todos). */
@@ -30,17 +33,19 @@ export type ParsedChecklistItem =
   | { ok: true; value: ChecklistItemInput }
   | { ok: false; error: string };
 
-/** Valida e normaliza (trim; descrição vazia → null) os campos de um item. */
+/** Valida e normaliza (trim; descrição/critério vazios → null) os campos de um item. */
 export function parseChecklistItem(raw: {
   category: string;
   title: string;
   subtitle: string;
+  criterio?: string;
   platforms?: readonly string[];
   projectTypes?: readonly string[];
 }): ParsedChecklistItem {
   const category = raw.category as Category;
   const title = raw.title.trim();
   const subtitle = raw.subtitle.trim();
+  const criterio = (raw.criterio ?? "").trim();
 
   if (!CATEGORIES.includes(category))
     return { ok: false, error: "Página inválida." };
@@ -53,6 +58,12 @@ export function parseChecklistItem(raw: {
       error: "Descrição muito longa (máximo 1000 caracteres).",
     };
 
+  if (criterio.length > CHECKLIST_CRITERIO_MAX)
+    return {
+      ok: false,
+      error: "“Como verificar” muito longo (máximo 1000 caracteres).",
+    };
+
   const platforms = [...new Set(raw.platforms ?? [])];
   if (!platforms.every(isPlatform)) return { ok: false, error: "Plataforma inválida." };
   const projectTypes = [...new Set(raw.projectTypes ?? [])];
@@ -61,7 +72,14 @@ export function parseChecklistItem(raw: {
 
   return {
     ok: true,
-    value: { category, title, subtitle: subtitle || null, platforms, projectTypes },
+    value: {
+      category,
+      title,
+      subtitle: subtitle || null,
+      criterio: criterio || null,
+      platforms,
+      projectTypes,
+    },
   };
 }
 

@@ -67,6 +67,20 @@ export type ProjectInfo = {
   projectType: ProjectType | null;
 } & Record<ProjectLinkKey, string | null>;
 
+/**
+ * O que falta no cadastro essencial (plataforma e URL da loja) — alimenta a
+ * faixa "Complete os dados do projeto". Vazio = completo.
+ */
+export function missingProjectInfo(p: {
+  platform: string | null;
+  storeUrl: string | null;
+}): string[] {
+  const missing: string[] = [];
+  if (!p.platform) missing.push("plataforma");
+  if (!p.storeUrl) missing.push("URL da loja");
+  return missing;
+}
+
 export type ProjectInfoInput = {
   platform: string;
   /** Opcional para quem ainda não envia o tipo (vazio = não informado). */

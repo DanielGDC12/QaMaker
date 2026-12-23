@@ -11,6 +11,7 @@ import { PointsBoard } from "@/components/points/PointsBoard";
 import { AddPointButton } from "@/components/points/AddPointButton";
 import { ProjectMenu } from "@/components/projects/ProjectMenu";
 import { ProjectRoleSelect } from "@/components/projects/ProjectRoleSelect";
+import { IncompleteInfoBanner } from "@/components/projects/IncompleteInfoBanner";
 import { ProjectLinks } from "@/components/projects/ProjectLinks";
 import { ShareManagementPanel } from "@/components/shares/ShareManagementPanel";
 import { parsePointFilters } from "@/lib/point-filters";
@@ -69,6 +70,16 @@ export default async function ProjetoDetalhePage({
   const shares = isFG ? await listSharesForProject(id) : [];
   const users = isFG ? await listUsers() : [];
 
+  // Dados do cadastro (FG-only), usados no cabeçalho e na faixa de pendência.
+  const info = {
+    platform: project.platform,
+    projectType: project.projectType,
+    storeUrl: project.storeUrl,
+    taskUrl: project.taskUrl,
+    figmaUrl: project.figmaUrl,
+    adminUrl: project.adminUrl,
+  };
+
   // Identidade do visitante para atribuir/apagar comentários (autor).
   const fgUser = isFG ? await getFGUser() : null;
   const viewer =
@@ -100,22 +111,12 @@ export default async function ProjetoDetalhePage({
         </nav>
       )}
 
+      {isFG && <IncompleteInfoBanner projectId={project.id} info={info} />}
+
       <div className={styles.titleRow}>
         <div className={styles.titleBlock}>
           <h1 className={styles.title}>{project.name}</h1>
-          {isFG && (
-            <ProjectLinks
-              projectId={project.id}
-              info={{
-                platform: project.platform,
-                projectType: project.projectType,
-                storeUrl: project.storeUrl,
-                taskUrl: project.taskUrl,
-                figmaUrl: project.figmaUrl,
-                adminUrl: project.adminUrl,
-              }}
-            />
-          )}
+          {isFG && <ProjectLinks projectId={project.id} info={info} />}
         </div>
         <div className={styles.actions}>
           {isFG && (

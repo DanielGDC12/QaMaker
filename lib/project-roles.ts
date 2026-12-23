@@ -24,6 +24,20 @@ export function isProjectRole(value: unknown): value is ProjectRole {
 }
 
 /**
+ * Responsável efetivo por um ponto: o responsável pela correção; sem ele, o
+ * Dev do projeto. `viaDev` = caiu no Dev por falta de responsável no ponto.
+ * Fonte única do aviso de reabertura e do painel.
+ */
+export function effectiveAssignee(p: {
+  assigneeEmail: string | null;
+  devEmail: string | null;
+}): { email: string | null; viaDev: boolean } {
+  if (p.assigneeEmail) return { email: p.assigneeEmail, viaDev: false };
+  if (p.devEmail) return { email: p.devEmail, viaDev: true };
+  return { email: null, viaDev: false };
+}
+
+/**
  * Quem recebe o aviso de reabertura (ponto reprovado na validação): quem vai
  * corrigir — o responsável pela correção do ponto, ou o Dev do projeto se o
  * ponto não tiver responsável. null = ninguém para avisar.
@@ -32,7 +46,7 @@ export function reopenRecipient(p: {
   assigneeEmail: string | null;
   devEmail: string | null;
 }): string | null {
-  return p.assigneeEmail ?? p.devEmail ?? null;
+  return effectiveAssignee(p).email;
 }
 
 /**

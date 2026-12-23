@@ -13,7 +13,7 @@
   color: var(--fg-bordo-ink);
   margin-bottom: 0.875rem;
 }
-/* Linha 1: Página | Título. Linha 2: Descrição | botão. */
+/* Linha 1: Página | Título. Linha 2: Descrição. Linha 3: Como verificar | botão. */
 .addGrid {
   display: grid;
   grid-template-columns: 12rem 1fr auto;
@@ -175,6 +175,19 @@ select.input {
   color: var(--fg-cinza);
   line-height: var(--lh-body);
   overflow-wrap: anywhere;
+}
+/* "Como verificar": o critério de aceite do item. */
+.itemCriterio {
+  margin-top: 0.3rem;
+  font-size: 0.8125rem;
+  color: var(--fg-cinza);
+  line-height: var(--lh-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.itemCriterio strong {
+  font-weight: var(--fw-semibold);
+  color: var(--fg-bordo-ink);
 }
 /* Escopo do item (plataformas/tipos). Sem escopo = vale para todos. */
 .itemScope {

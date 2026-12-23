@@ -14,6 +14,7 @@ import {
   findSwapNeighbor,
   CHECKLIST_TITLE_MAX,
   CHECKLIST_SUBTITLE_MAX,
+  CHECKLIST_CRITERIO_MAX,
 } from "@/lib/checklist-template";
 import {
   addChecklistItemAction,
@@ -29,6 +30,8 @@ export interface ChecklistItemView {
   category: string;
   title: string;
   subtitle: string | null;
+  /** "Como verificar". */
+  criterio: string | null;
   displayOrder: number;
   /** Plataformas/tipos em que o item vale (vazio = todos). */
   platforms: string[];
@@ -232,6 +235,11 @@ export function ChecklistEditor({ items: initialItems }: { items: ChecklistItemV
                         {item.subtitle && (
                           <p className={styles.itemSub}>{item.subtitle}</p>
                         )}
+                        {item.criterio && (
+                          <p className={styles.itemCriterio}>
+                            <strong>Como verificar:</strong> {item.criterio}
+                          </p>
+                        )}
                         {scopeLabel(item) && (
                           <p className={styles.itemScope} title="Só entra em projetos destas plataformas/tipos">
                             Só para: {scopeLabel(item)}
@@ -308,6 +316,7 @@ function AddItemForm() {
   const [category, setCategory] = useState<string>(CATEGORIES[0]);
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
+  const [criterio, setCriterio] = useState("");
   // Mantido entre cadastros em sequência (como a página).
   const [scope, setScope] = useState<Scope>({ platforms: [], projectTypes: [] });
   const [error, setError] = useState<string | null>(null);
@@ -319,7 +328,7 @@ function AddItemForm() {
     setError(null);
     startTransition(async () => {
       const res = await addChecklistItemAction(
-        toFormData({ category, title, subtitle, ...scope })
+        toFormData({ category, title, subtitle, criterio, ...scope })
       );
       if (res.error) {
         setError(res.error);
@@ -327,6 +336,7 @@ function AddItemForm() {
       }
       setTitle("");
       setSubtitle("");
+      setCriterio("");
       titleRef.current?.focus();
     });
   }
@@ -379,6 +389,20 @@ function AddItemForm() {
             disabled={pending}
           />
         </label>
+        <label className={`${styles.field} ${styles.fieldWide}`}>
+          <span className={styles.label}>
+            Como verificar <span className={styles.optional}>(opcional)</span>
+          </span>
+          <textarea
+            className={styles.input}
+            value={criterio}
+            onChange={(e) => setCriterio(e.target.value)}
+            placeholder="Passo a passo e o que precisa estar certo para aprovar"
+            maxLength={CHECKLIST_CRITERIO_MAX}
+            rows={2}
+            disabled={pending}
+          />
+        </label>
         <Button type="submit" variant="primary" disabled={pending || !title.trim()}>
           {pending ? "Adicionando…" : "Adicionar item"}
         </Button>
@@ -389,7 +413,7 @@ function AddItemForm() {
   );
 }
 
-/** Linha em modo de edição (página, título e descrição). Esc cancela. */
+/** Linha em modo de edição (página, título, descrição e critério). Esc cancela. */
 function EditItemRow({
   item,
   onDone,
@@ -400,6 +424,7 @@ function EditItemRow({
   const [category, setCategory] = useState(item.category);
   const [title, setTitle] = useState(item.title);
   const [subtitle, setSubtitle] = useState(item.subtitle ?? "");
+  const [criterio, setCriterio] = useState(item.criterio ?? "");
   const [scope, setScope] = useState<Scope>({
     platforms: item.platforms,
     projectTypes: item.projectTypes,
@@ -414,7 +439,7 @@ function EditItemRow({
     startTransition(async () => {
       const res = await updateChecklistItemAction(
         item.id,
-        toFormData({ category, title, subtitle, ...scope })
+        toFormData({ category, title, subtitle, criterio, ...scope })
       );
       if (res.error) setError(res.error);
       else onDone();
@@ -464,6 +489,16 @@ function EditItemRow({
           rows={2}
           disabled={pending}
           aria-label="Descrição"
+        />
+        <textarea
+          className={styles.input}
+          value={criterio}
+          onChange={(e) => setCriterio(e.target.value)}
+          placeholder="Como verificar (opcional)"
+          maxLength={CHECKLIST_CRITERIO_MAX}
+          rows={3}
+          disabled={pending}
+          aria-label="Como verificar"
         />
         <ScopeToggles value={scope} onChange={setScope} disabled={pending} />
         {error && <p className={styles.err}>{error}</p>}

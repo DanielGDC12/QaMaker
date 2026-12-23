@@ -30,6 +30,7 @@ export default async function ChecklistPage() {
           category: i.category,
           title: i.title,
           subtitle: i.subtitle,
+          criterio: i.criterio,
           displayOrder: i.displayOrder,
           platforms: i.platforms,
           projectTypes: i.projectTypes,

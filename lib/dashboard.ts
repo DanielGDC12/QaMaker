@@ -3,6 +3,8 @@
  * 100%". As consultas ficam em `getDashboardData` (lib/db/queries.ts).
  */
 
+import { effectiveAssignee } from "@/lib/project-roles";
+
 /** Opções do seletor "parado há X dias" (padrão: 7). */
 export const STALE_DAY_OPTIONS = [7, 14, 30] as const;
 export type StaleDays = (typeof STALE_DAY_OPTIONS)[number];
@@ -13,6 +15,50 @@ export function parseStaleDays(raw: unknown): StaleDays {
   return (STALE_DAY_OPTIONS as readonly number[]).includes(v)
     ? (v as StaleDays)
     : DEFAULT_STALE_DAYS;
+}
+
+export interface OpenByAssignee {
+  email: string | null;
+  name: string | null;
+  open: number;
+  /** Quantos dos abertos vieram do Dev do projeto (ponto sem responsável). */
+  viaDev: number;
+}
+
+/**
+ * Soma os pontos abertos por responsável efetivo (`effectiveAssignee`): uma
+ * linha por pessoa, da maior para a menor. "Sem responsável" (email null) só
+ * quando o ponto não tem responsável e o projeto não tem Dev.
+ */
+export function groupOpenByAssignee(
+  rows: readonly {
+    assigneeEmail: string | null;
+    assigneeName: string | null;
+    devEmail: string | null;
+    devName: string | null;
+    open: number;
+  }[]
+): OpenByAssignee[] {
+  const byEmail = new Map<string | null, OpenByAssignee>();
+  for (const r of rows) {
+    const { email, viaDev } = effectiveAssignee(r);
+    const entry = byEmail.get(email) ?? {
+      email,
+      name: email ? (viaDev ? r.devName : r.assigneeName) : null,
+      open: 0,
+      viaDev: 0,
+    };
+    entry.open += r.open;
+    if (viaDev) entry.viaDev += r.open;
+    byEmail.set(email, entry);
+  }
+  return [...byEmail.values()].sort((a, b) => b.open - a.open);
+}
+
+/** Marca do responsável na tabela: null = todos atribuídos diretamente. */
+export function viaDevLabel(r: { open: number; viaDev: number }): string | null {
+  if (r.viaDev === 0) return null;
+  return r.viaDev === r.open ? "Dev do projeto" : `${r.viaDev} como Dev do projeto`;
 }
 
 const DAY_MS = 86_400_000;

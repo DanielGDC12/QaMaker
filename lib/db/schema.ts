@@ -140,6 +140,9 @@ export const projectPoints = pgTable(
     category: text("category").notNull(),
     title: text("title").notNull(),
     subtitle: text("subtitle"),
+    // "Como verificar": copiado do template na criação (só itens do
+    // Checklist FG têm; ponto avulso fica nulo).
+    criterio: text("criterio"),
     displayOrder: integer("display_order").notNull(),
     status: pointStatusEnum("status").default("pendente").notNull(),
     errorImageUrl: text("error_image_url"),
@@ -218,6 +221,12 @@ export const checklistTemplateItems = pgTable("checklist_template_items", {
   category: text("category").notNull(),
   title: text("title").notNull(),
   subtitle: text("subtitle"),
+  // Chave estável da verificação (ex.: "seo_canonical"), para a automação.
+  // Semeada pela migração 0014 e nunca alterada pela tela: sobrevive a
+  // mudança de título. Item criado na aba nasce sem chave (null).
+  checkKey: text("check_key").unique(),
+  // "Como verificar": o critério de aceite do item.
+  criterio: text("criterio"),
   displayOrder: integer("display_order").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
