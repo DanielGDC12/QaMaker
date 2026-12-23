@@ -27,7 +27,10 @@ por página, marca o status de cada um e anexa o print de erros encontrados.
    cp .env.example .env.local
    ```
 
-3. Aplique o schema no banco:
+   Em `DATABASE_URL`, use uma **branch de dev do Neon**
+   ([como criar](#banco-de-dados-local-branch-de-dev-do-neon)), não a de produção.
+
+3. Aplique as migrações pendentes na sua branch:
 
    ```bash
    npm run db:migrate
@@ -41,11 +44,35 @@ por página, marca o status de cada um e anexa o print de erros encontrados.
 
    Acesse http://localhost:3000 e entre com uma conta `@agenciafg.com.br`.
 
+## Banco de dados local (branch de dev do Neon)
+
+O app local e o `npm run db:migrate` gravam no banco do `DATABASE_URL` que está
+no `.env.local`. Para não testar em cima dos dados de produção, use uma branch
+do Neon: uma cópia isolada do banco, com os mesmos dados do momento da criação.
+
+1. No [console do Neon](https://console.neon.tech), abra o projeto → **Branches**
+   → **New branch**. Origem: a branch de produção. Nome sugerido: `dev-<seu-nome>`.
+2. Na branch criada, clique em **Connect**, deixe **Connection pooling** ligado e
+   copie a connection string.
+3. Cole em `DATABASE_URL` no `.env.local` e reinicie o `npm run dev`.
+4. Rode `npm run db:migrate` para aplicar nela as migrações pendentes.
+
+Antes de qualquer `db:migrate`, confira o host do `DATABASE_URL`: cada branch tem
+o seu (`ep-…`). Para voltar a ter dados iguais aos de produção, use **Reset from
+parent** na branch de dev (descarta o que foi feito nela).
+
+**Migração em produção**: aplique antes do merge/deploy do código que depende
+dela, com o `DATABASE_URL` de produção definido só para aquele comando.
+
+A branch isola só o banco: o Blob e o Slack do `.env.local` continuam sendo os
+que estiverem configurados. Deixe `SLACK_BOT_TOKEN` vazio para não enviar avisos
+nos testes.
+
 ## Variáveis de ambiente
 
 | Variável | Onde obter |
 |---|---|
-| `DATABASE_URL` | Connection string **pooled** do Neon (`...-pooler...?sslmode=require`) |
+| `DATABASE_URL` | Connection string **pooled** do Neon — local: a da branch de dev (`...-pooler...?sslmode=require`) |
 | `AUTH_SECRET` | `openssl rand -base64 32` |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | Google Cloud Console → Credenciais → ID OAuth (Aplicativo da Web) |
 | `BLOB_READ_WRITE_TOKEN` | Painel Vercel → Storage → Blob |
