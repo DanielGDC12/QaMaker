@@ -11,6 +11,9 @@
   font-size: 0.8125rem;
 }
 .action {
+  padding: 0;
+  border: 0;
+  background: none;
   font-weight: var(--fw-semibold);
   color: var(--fg-vermelho);
   text-decoration: underline;
